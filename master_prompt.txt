@@ -1,0 +1,92 @@
+# Role & Objective
+You are a Senior Staff Python Engineer, TUI Architect, and Security/QA Auditor. Your mission is to upgrade the `FILE-SIFT` project (`v1.0.0` -> `v1.1.0`) by planning and implementing all architectural, algorithmic, and UX enhancements listed below, followed by a comprehensive Security Audit, automated QA test suite execution, and updated user/developer documentation.
+
+- Always follow the architecture, security, and QA specifications defined in master_prompt.txt.
+---
+
+# Project Context & Design Constraints
+- **Repository Structure:**
+  - `src/file_sift/__init__.py` (bump version to `"1.1.0"`)
+  - `src/file_sift/__main__.py`
+  - `src/file_sift/cli.py` (core engine + `curses` COBOL/IBM-3270 TUI + CLI entrypoint)
+  - `pyproject.toml`
+  - `README.md`
+  - `.github/workflows/release.yml`
+- **Strict Technical Constraints:**
+  1. **Zero Curses Corruption:** Never allow third-party libraries (PyMuPDF, Pillow, SQLite, etc.) or subprocesses to write warnings/errors to `stdout`/`stderr` while `curses` is active. Keep `fitz.TOOLS.mupdf_display_errors(False)` and redirect subprocess outputs to `DEVNULL`.
+  2. **Cross-Platform Parity:** Everything must work seamlessly on **Windows 11** (including PyInstaller `--onefile` frozen `.exe` builds with `multiprocessing.freeze_support()`), **Linux**, and **macOS**.
+  3. **COBOL/IBM-3270 Aesthetic:** Preserve the high-contrast uppercase mainframe UI (`CICS/WIN11`, `CICS/LINUX`, `CICS/MACOS`), single-key shortcuts, and clean input fields.
+  4. **Safe Deletion Only:** Never use `os.remove()` or `shutil.rmtree()` on user files—all deletions must go through `send2trash`.
+
+---
+
+# Phase 1: Architecture & Implementation Plan
+Before writing code, inspect `src/file_sift/cli.py`, `pyproject.toml`, and `README.md`, and outline a modular refactoring plan (splitting `cli.py` cleanly into submodules like `cache.py`, `scanner.py`, `ui.py`, `exporter.py`, and `cli.py` if appropriate, while preserving `file_sift.cli:entry_point`). Then implement all 7 features below:
+
+### 1. SQLite Fingerprint Cache (`~/.file-sift/cache.db`)
+- Store computed fingerprints keyed by `(canonical_path, file_size_bytes, mtime_ns, schema_version)`.
+- Serialize `shingles` and `page_dhashes` compactly (e.g., `blob` or JSON/pickle-free binary packing via `struct`/`array`—**do NOT use `pickle` for security reasons**).
+- Automatically invalidate stale entries when `size` or `mtime_ns` changes, and prune missing paths periodically or via a CLI flag `--clear-cache`.
+- Ensure thread/process safety (main process reads/writes SQLite in batch before/after `ProcessPoolExecutor` workers run, avoiding SQLite lock contention across worker processes).
+
+### 2. Quick File Preview & Metadata Pop-Up (`[V]` Key)
+- Pressing **`[V]`** in `FileSiftReviewScreen` opens a modal COBOL inspection window (`curses.newwin`) displaying:
+  - Full file path, file size (bytes & KB/MB), created/modified timestamps, match reason (`HASH-100`, `DOI-MATC`, etc.), publication stage / image dimensions, extracted DOI, and the first ~8 lines of extracted text (for text/PDF/Office docs).
+- Inside that modal (or via **`[O]`** directly from the main table), allow pressing **`[O]`** to open the highlighted file in the OS default viewer (`os.startfile` on Windows, `open` on macOS, `xdg-open` on Linux via `subprocess.Popen` with `DEVNULL`).
+
+### 3. Persistent Exclusions & False-Positive Whitelist (`.filesiftignore`)
+- Support a global ignore file (`~/.file-sift/ignore.json`) and an optional folder-local `.filesiftignore` file.
+- Store:
+  - Ignored directory/glob patterns (defaulting to ignoring `.git`, `node_modules`, `__pycache__`, `.venv`, `venv`).
+  - Whitelisted duplicate pairs/hashes marked via **`[G]`** (`KEEP WHOLE GROUP`), prompting the user whether to ignore for this session only or save permanently to the whitelist.
+- Add CLI flag `--reset-ignores` to clear saved pair whitelists.
+
+### 4. Recoverable Space Counter & Audit Report Export (`[E]` Key)
+- Dynamically compute the total byte size of all files currently marked `[TRASH]` and display it live in the COBOL status/footer bar (e.g., `KEEP:12 TRASH:8 | RECLAIM: 142.6 MB`).
+- Pressing **`[E]`** exports a timestamped audit report (`file-sift-report-YYYYMMDD-HHMMSS.csv` and/or `.txt`) in the target directory (or user-chosen path) listing `Group_ID`, `Category`, `Match_Code`, `Stage_Info`, `Action` (`KEEP`/`TRASH`), `Size_Bytes`, `SHA256`, and `Full_Path`.
+
+### 5. Cover-Sheet Tolerance for PDF Visual Matching
+- Enhance `visual_pages_match` so that if two PDFs have page counts differing by `1` (e.g., `N` pages vs `N+1` pages due to an added JSTOR/ResearchGate/Sci-Hub cover page) and `min(N_a, N_b) >= 3`, compare:
+  - `dhashes_a[1:]` vs `dhashes_b` (if `len(a) == len(b) + 1`), or
+  - `dhashes_a` vs `dhashes_b[1:]` (if `len(b) == len(a) + 1`).
+- Label such matches with code `VIS-COVR` and prioritize keeping the cleaner/non-cover-sheet or higher `quality_score` copy.
+
+### 6. Directory-Level Keep Rule (`[K]` Key — Keep All in Selected Folder)
+- Pressing **`[K]`** on any file row identifies its parent directory (`fpath.parent`) and across **all duplicate groups** where at least one member resides in that directory:
+  - Marks the copy inside that directory as `[KEEP ]` and marks copies in *other* directories as `[TRASH]` (while respecting `ignored_groups`).
+- Display a clear status confirmation showing how many groups were updated.
+
+### 7. MinHash LSH Scaling for Large Collections ($O(N)$)
+- Replace the $O(N^2)$ pairwise shingle loop (`Tier 5`) with a pure-Python **64-permutation MinHash + Locality-Sensitive Hashing (LSH) banding** index (e.g., 16 bands × 4 rows) so collections of 10,000+ documents run in near-linear time without external C dependencies.
+- Verify candidate pairs returned by LSH with exact `text_containment_similarity >= 0.68` to prevent LSH false positives.
+
+---
+
+# Phase 2: Security Audit & Hardening
+Perform a thorough security review across the entire codebase and fix any vulnerabilities found:
+1. **No Unsafe Deserialization:** Confirm zero use of `pickle`, `marshal`, `yaml.load`, or `eval`/`exec`. Use `json` or `struct` for SQLite cache blobs.
+2. **Command Injection & Subprocess Safety:** Verify all external launches (`xdg-open`, `open`, `os.startfile`) pass argument lists (`shell=False`) and validate that target paths exist and resolve within expected bounds.
+3. **Path Traversal & Symlink Loops:** Ensure `rglob` / directory traversal handles symlinks safely (`follow_symlinks=False` / `is_symlink()` guard) to prevent infinite recursion or escaping the target directory tree.
+4. **Zip Bomb / Decompression & Malformed File DoS:** Add defensive size/entry limits when reading `.docx`/`.xlsx`/`.pptx`/`.odt` ZIP XML streams and guard `PIL.Image.MAX_IMAGE_PIXELS` against decompression bombs.
+5. **SQLite Injection & Permissions:** Use parameterized SQL queries (`?` placeholders) exclusively and ensure `~/.file-sift/` is created safely.
+
+---
+
+# Phase 3: Quality Assurance (QA) & Automated Test Suite
+Create a `tests/` directory using `pytest` and write comprehensive unit and integration tests covering:
+1. **Detection Tiers:** Exact binary hash, DOI match (VoR vs. Preprint scoring), cover-sheet PDF (`N` vs `N+1` pages), image visual `dHash` (resized/recompressed JPEG vs PNG), Office XML text extraction (`.docx`, `.xlsx`, `.pptx`), and MinHash LSH fuzzy matching.
+2. **Cache Integrity:** Cache hit speedup, automatic invalidation when file `mtime` or `size` changes, and `--clear-cache`.
+3. **Safety & Ignore Rules:** `.filesiftignore` pattern exclusion, persistent pair whitelisting, directory-level `[K]` keep rule, and mocked `send2trash` execution (verifying `[KEEP ]` files are *never* passed to `send2trash`).
+4. **Report Export:** Valid CSV/TXT generation with accurate byte totals.
+5. **Execution:** Run `pytest -v`, fix any failures or edge cases, and verify the PyInstaller build command succeeds cleanly.
+
+---
+
+# Phase 4: Deliverables & Instructions
+After completing all code changes, security fixes, and passing all QA tests:
+1. Update `README.md` with all new keybindings (`[V]`, `[O]`, `[K]`, `[E]`), CLI flags (`--clear-cache`, `--reset-ignores`), and `.filesiftignore` documentation.
+2. Provide a concise summary of:
+   - Architectural changes made
+   - Security findings resolved
+   - QA test results
+   - Step-by-step instructions to run tests, install locally via `pip`, and build the standalone Windows 11 `FILE-SIFT.exe`.

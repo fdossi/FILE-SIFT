@@ -1,1 +1,117 @@
 # FILE-SIFT
+
+**`FILE-SIFT`** is a fast, multi-core, COBOL/IBM-3270-styled terminal application for finding and safely trashing duplicate files across **Windows 11, Linux, and macOS**.
+
+---
+
+## Key Capabilities
+
+* **Selective File-Type Scanning:** Choose exact categories (`PDF`, `IMG`, `DOC`, `XLS`, `PPT`, `MED`, `ARC`) before scanning to save CPU time.
+* **5-Tier Intelligent Detection Engine:**
+  1. **`HASH-100`** — Exact SHA-256 binary match.
+  2. **`DOI-MATC`** — Canonical academic DOI matching (automatically distinguishes **Published Version of Record (`PUB-VOR`)** from **Preprints (`PREPRNT`)** and keeps the published version).
+  3. **`CONT-TXT`** — Normalized text content hashing across PDFs, Word (`.doc`/`.docx`/`.odt`), Spreadsheets (`.xlsx`/`.ods`/`.csv`), and Presentations (`.pptx`/`.odp`).
+  4. **`VIS-HAMM` & `VIS-COVR`** — Visual perceptual hashing (`dHash`) with Hamming tolerance for resized/recompressed images (`.jpg`, `.png`, `.tif`, `.webp`, `.bmp`) and PDF pages, including **cover-sheet tolerance (`VIS-COVR`)** for PDFs differing by 1 page (e.g., JSTOR/ResearchGate/Sci-Hub cover pages) when `min(pages) >= 3`.
+  5. **`SIM-XX%`** — Pure-Python **64-permutation MinHash + LSH (`16×4`)** index with exact n-gram containment verification (`>= 0.68`) for $O(N)$ fuzzy matching across large document collections.
+* **SQLite Fingerprint Cache (`~/.file-sift/cache.db`):** Stores compact binary fingerprints keyed by `(canonical_path, file_size_bytes, mtime_ns, schema_version)` with automatic invalidation on file edits and automatic pruning of removed files.
+* **Quick Preview & OS Viewer (`[V]` / `[O]`):** Inspect full path, byte size, timestamps, DOI, stage/dimensions, and the first 8 extracted text lines in a COBOL pop-up modal, or launch the file directly in your OS default viewer.
+* **Directory-Level Keep Rule (`[K]`):** Keep every duplicate residing inside the highlighted file's parent folder across all non-ignored groups in a single keystroke.
+* **Live Reclaimable Space & Audit Reports (`[E]`):** Live `RECLAIM:` byte counter in the status bar and timestamped `.csv` / `.txt` audit report export (`file-sift-report-YYYYMMDD-HHMMSS.{csv,txt}`).
+* **Persistent Exclusions & False-Positive Whitelist:** Global `~/.file-sift/ignore.json` + folder-local `.filesiftignore` support, plus permanent false-positive pair whitelisting via `[G]`.
+* **Safe Deletion Only:** Never permanently deletes files—all deletions require `F10` confirmation and go strictly through your operating system's **Recycle Bin / Trash** (`send2trash`).
+
+---
+
+## Installation & Usage
+
+### Option 1: Windows 11 Standalone `.exe` (No Python Required)
+1. Download **`FILE-SIFT.exe`** from the [GitHub Releases](../../releases) page.
+2. Double-click `FILE-SIFT.exe` or run it from PowerShell / Windows Terminal:
+   ```powershell
+   .\FILE-SIFT.exe
+   .\FILE-SIFT.exe "D:\MyDocuments" -t PDF,IMG
+   ```
+
+### Option 2: Install via `pip` on Linux, macOS, or Windows
+Install directly from GitHub:
+```bash
+pip install git+https://github.com/fdossi/FILE-SIFT.git
+```
+*(Or clone the repository and run `pip install -e .` for local development)*
+
+Run from any terminal:
+```bash
+file-sift
+# Or pass a target folder and file types directly:
+file-sift ~/Documents -t PDF,DOC,IMG
+file-sift ~/Documents -t ALL
+```
+
+### CLI Flags
+
+| Flag | Description |
+| :--- | :--- |
+| `path` | Optional directory path to pre-fill or scan immediately |
+| `-t`, `--types TYPES` | Comma-separated categories (`PDF,IMG,DOC,XLS,PPT,MED,ARC` or `ALL`) |
+| `--clear-cache` | Clear the persistent SQLite fingerprint cache (`~/.file-sift/cache.db`) |
+| `--reset-ignores` | Clear saved false-positive pair whitelists in `~/.file-sift/ignore.json` |
+| `-v`, `--version` | Show `file-sift` version and exit |
+
+---
+
+## Ignoring Folders & Patterns (`.filesiftignore`)
+
+`FILE-SIFT` automatically skips `.git`, `node_modules`, `__pycache__`, `.venv`, and `venv` by default (configurable in `~/.file-sift/ignore.json`) and ignores symbolic links/junctions to avoid loops.
+
+You can also place a **`.filesiftignore`** file in the root of any scanned folder using gitignore-style lines:
+
+```gitignore
+# Ignore build and draft folders
+archive/
+drafts/*
+
+# Ignore temporary or backup exports
+*.tmp
+*.bak
+*_old.pdf
+```
+
+When reviewing duplicates, pressing **`[G]`** (`KEEP WHOLE GROUP`) prompts you to keep the group for the **current session (`[S]`)** or save its pairs **permanently (`[P]`)** to `~/.file-sift/ignore.json`. Run `file-sift --reset-ignores` at any time to clear saved pair whitelists.
+
+---
+
+## Running Tests & Building `FILE-SIFT.exe` Locally
+
+### Run Automated QA Test Suite
+```powershell
+python -m pip install -e ".[dev]"
+pytest -v
+```
+
+### Build Standalone Windows 11 `FILE-SIFT.exe`
+```powershell
+python -m pip install ".[build]"
+pyinstaller --onefile --console --name FILE-SIFT --paths src src/file_sift/__main__.py
+```
+The standalone executable will be created at `dist\FILE-SIFT.exe`.
+
+---
+
+## COBOL Screen Controls
+
+| Key | Action |
+| :--- | :--- |
+| `UP / DOWN` / `PGUP / PGDN` | Navigate records (`HOME / END` jump to start/end) |
+| `SPACE` / `ENTER` | Toggle highlighted file between `[KEEP ]` and `[TRASH]` |
+| `V` | Open Quick File Preview & Metadata pop-up (first 8 text lines, DOI, timestamps, size) |
+| `O` | Open highlighted file in the OS default viewer (also works inside `[V]` modal) |
+| `K` | **Keep All in Selected Folder** — mark copies in highlighted file's folder `[KEEP ]` and others `[TRASH]` across all non-ignored groups |
+| `G` | Keep entire group — choose `[S]` session-only or `[P]` permanent false-positive whitelist |
+| `E` | Export timestamped audit report (`file-sift-report-YYYYMMDD-HHMMSS.csv` / `.txt`) |
+| `X` / `DEL` | Dismiss group from review list (no files deleted) |
+| `R` | Re-scan current folder |
+| `N` | Start new scan (change folder or file types) |
+| `F4` (`4`) | Auto-select best copy to keep per group |
+| `F5` (`5`) | Reset all files to `[KEEP ]` |
+| `F10` (`0`) | Confirm and move all `[TRASH]` files to Recycle Bin / Trash |
+| `F3` / `ESC` / `Q` | Exit `FILE-SIFT` |

@@ -55,8 +55,16 @@ def test_export_audit_report_csv_and_txt(tmp_path: Path):
         },
     ]
 
-    written = export_audit_report(rows, tmp_path, fmt="both", timestamp="20261127-120000")
+    progress_events: list[tuple[int, int, str]] = []
+    written = export_audit_report(
+        rows,
+        tmp_path,
+        fmt="both",
+        timestamp="20261127-120000",
+        progress_callback=lambda curr, total, fname: progress_events.append((curr, total, fname)),
+    )
     assert len(written) == 2
+    assert progress_events == [(1, 2, "doc_keep.txt"), (2, 2, "doc_trash.txt")]
     csv_path = tmp_path / "file-sift-report-20261127-120000.csv"
     txt_path = tmp_path / "file-sift-report-20261127-120000.txt"
     assert csv_path in written and txt_path in written

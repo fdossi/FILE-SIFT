@@ -150,6 +150,52 @@ def test_mocked_send2trash_never_deletes_keep_files(tmp_path: Path):
     assert os.path.normpath(str(keep_f)) not in called_paths
 
 
+def test_format_progress_bar_and_trash_progress_callback(tmp_path: Path):
+    assert ui.format_progress_bar(0, 10, width=10) == "[----------]   0.0%"
+    assert ui.format_progress_bar(5, 10, width=10) == "[#####-----]  50.0%"
+    assert ui.format_progress_bar(10, 10, width=10) == "[##########] 100.0%"
+    assert ui.format_progress_bar(0, 0, width=10) == "[----------]   0.0%"
+    assert ui.format_progress_bar(15, 10, width=10) == "[##########] 100.0%"
+
+    keep_f = tmp_path / "keep.md"
+    f1 = tmp_path / "dup1.md"
+    f2 = tmp_path / "dup2_fail.md"
+    f3 = tmp_path / "dup3.md"
+    for f in (keep_f, f1, f2, f3):
+        f.write_text("payload", encoding="utf-8")
+
+    rows = [
+        {"grp_num": "G001", "path": keep_f, "action": "KEEP", "size_bytes": 100},
+        {"grp_num": "G001", "path": f1, "action": "TRASH", "size_bytes": 1000},
+        {"grp_num": "G002", "path": f2, "action": "TRASH", "size_bytes": 2000},
+        {"grp_num": "G002", "path": f3, "action": "TRASH", "size_bytes": 3000},
+    ]
+
+    def flaky_trash(path_str: str) -> None:
+        if path_str.endswith("dup2_fail.md"):
+            raise OSError("locked file")
+
+    events: list[tuple[int, int, str, int, int, int]] = []
+    deleted, errors, remaining = ui.trash_marked_files(
+        rows,
+        trash_fn=flaky_trash,
+        progress_callback=lambda *args: events.append(args),
+    )
+
+    assert deleted == 2
+    assert errors == 1
+    assert [r["path"] for r in remaining] == [keep_f, f2]
+    # Before and after each of the 3 TRASH files (KEEP is skipped)
+    assert events == [
+        (0, 3, "dup1.md", 0, 0, 0),
+        (1, 3, "dup1.md", 1, 0, 1000),
+        (1, 3, "dup2_fail.md", 1, 0, 1000),
+        (2, 3, "dup2_fail.md", 1, 1, 1000),
+        (2, 3, "dup3.md", 1, 1, 1000),
+        (3, 3, "dup3.md", 2, 1, 4000),
+    ]
+
+
 def test_security_no_unsafe_deserialization_or_permanent_delete():
     src_dir = Path(__file__).resolve().parent.parent / "src" / "file_sift"
     forbidden_patterns = [

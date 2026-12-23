@@ -58,28 +58,55 @@ def apply_directory_keep_rule(
     return updated_groups
 
 
+def format_progress_bar(current: int, total: int, width: int = 36) -> str:
+    """Render an ASCII COBOL-style progress bar: ``[########------------]  40.0%``."""
+    safe_width = max(4, int(width))
+    if total <= 0:
+        ratio = 0.0
+    else:
+        clamped = max(0, min(int(current), int(total)))
+        ratio = clamped / int(total)
+    filled = max(0, min(safe_width, int(round(ratio * safe_width))))
+    return f"[{'#' * filled}{'-' * (safe_width - filled)}] {ratio * 100:5.1f}%"
+
+
 def trash_marked_files(
     rows: list[dict],
     trash_fn=send2trash,
+    progress_callback=None,
 ) -> tuple[int, int, list[dict]]:
     """Send only rows marked ``TRASH`` to the OS trash via ``trash_fn`` (default: ``send2trash``).
 
     Never touches ``KEEP`` rows. Returns ``(deleted_count, error_count, remaining_rows)``.
+    When ``progress_callback`` is provided, calls
+    ``progress_callback(completed, total, current_name, deleted, errors, reclaimed_bytes)``
+    before and after each file marked for trash so the UI updates live.
     """
     deleted = 0
     errors = 0
+    processed = 0
+    reclaimed_bytes = 0
     remaining: list[dict] = []
+    total_to_trash = sum(1 for r in rows if r.get("action") == "TRASH")
 
     for r in rows:
         if r.get("action") != "TRASH":
             remaining.append(r)
             continue
+        fpath = Path(r["path"])
+        fname = fpath.name
+        if progress_callback is not None:
+            progress_callback(processed, total_to_trash, fname, deleted, errors, reclaimed_bytes)
         try:
-            trash_fn(os.path.normpath(str(r["path"])))
+            trash_fn(os.path.normpath(str(fpath)))
             deleted += 1
+            reclaimed_bytes += int(r.get("size_bytes", 0))
         except Exception:
             errors += 1
             remaining.append(r)
+        processed += 1
+        if progress_callback is not None:
+            progress_callback(processed, total_to_trash, fname, deleted, errors, reclaimed_bytes)
 
     return deleted, errors, remaining
 
@@ -468,10 +495,27 @@ class FileSiftReviewScreen:
                 return
 
             if fmt is not None:
-                _safe_win_addstr(win, 8, 2, "GENERATING REPORT & SHA-256 DIGESTS... PLEASE WAIT.", curses.color_pair(2) | curses.A_BOLD)
-                win.refresh()
+                bar_w = max(12, min(36, box_w - 26))
+
+                def update_export_progress(curr: int, total: int, fname: str) -> None:
+                    bar = format_progress_bar(curr, total, width=bar_w)
+                    _safe_win_addstr(
+                        win,
+                        8,
+                        2,
+                        f"EXPORT: {bar} ({curr}/{total})".ljust(box_w - 4),
+                        curses.color_pair(2) | curses.A_BOLD,
+                    )
+                    win.refresh()
+
+                update_export_progress(0, len(self.rows), "")
                 try:
-                    written = export_audit_report(self.rows, export_dir, fmt=fmt)
+                    written = export_audit_report(
+                        self.rows,
+                        export_dir,
+                        fmt=fmt,
+                        progress_callback=update_export_progress,
+                    )
                     names = ", ".join(p.name for p in written)
                     self.status_msg = f"EXPORTED: {names}"
                 except Exception as exc:
@@ -508,8 +552,8 @@ class FileSiftReviewScreen:
 
         reclaim_str = format_bytes(compute_reclaimable_bytes(self.rows))
         max_y, max_x = self.stdscr.getmaxyx()
-        box_w = min(68, max(44, max_x - 4))
-        box_h = 8
+        box_w = min(74, max(48, max_x - 4))
+        box_h = 10
         start_y = max(2, (max_y - box_h) // 2)
         start_x = max(2, (max_x - box_w) // 2)
 
@@ -519,13 +563,69 @@ class FileSiftReviewScreen:
         _safe_win_addstr(win, 1, 2, "CONFIRMATION REQUIRED - SEND TO SYSTEM TRASH", curses.A_BOLD | curses.color_pair(3))
         _safe_win_addstr(win, 3, 2, f"RECORDS MARKED FOR TRASH : {len(to_trash)} FILE(S)")
         _safe_win_addstr(win, 4, 2, f"RECLAIMABLE SPACE        : {reclaim_str}")
-        _safe_win_addstr(win, 6, 2, "PRESS [Y] TO EXECUTE OR [N] TO ABORT...", curses.A_BOLD)
+        _safe_win_addstr(win, 7, 2, "PRESS [Y] TO EXECUTE OR [N] TO ABORT...", curses.A_BOLD)
         win.refresh()
 
         while True:
             ch = win.getch()
             if ch in (ord("y"), ord("Y")):
-                deleted, errors, remaining = trash_marked_files(self.rows)
+                inner_w = box_w - 4
+                bar_w = max(12, min(38, inner_w - 22))
+
+                def update_trash_progress(
+                    completed: int,
+                    total: int,
+                    current_name: str,
+                    deleted_so_far: int,
+                    errors_so_far: int,
+                    reclaimed_so_far: int,
+                ) -> None:
+                    win.erase()
+                    win.bkgd(" ", curses.color_pair(1))
+                    win.box()
+                    _safe_win_addstr(
+                        win,
+                        1,
+                        2,
+                        " PROCESSING - SENDING FILES TO SYSTEM TRASH ".ljust(inner_w),
+                        curses.color_pair(6) | curses.A_BOLD,
+                    )
+                    bar = format_progress_bar(completed, total, width=bar_w)
+                    _safe_win_addstr(win, 3, 2, f"PROGRESS : {bar}", curses.color_pair(2) | curses.A_BOLD)
+                    _safe_win_addstr(
+                        win,
+                        4,
+                        2,
+                        f"STATUS   : {completed}/{total} PROCESSED | TRASHED: {deleted_so_far} | ERR: {errors_so_far}",
+                        curses.color_pair(1),
+                    )
+                    _safe_win_addstr(
+                        win,
+                        5,
+                        2,
+                        f"RECLAIMED: {format_bytes(reclaimed_so_far)} / {reclaim_str}",
+                        curses.color_pair(2),
+                    )
+                    max_name_w = max(10, inner_w - 11)
+                    shown_name = (
+                        current_name
+                        if len(current_name) <= max_name_w
+                        else "..." + current_name[-(max_name_w - 3) :]
+                    )
+                    _safe_win_addstr(win, 6, 2, f"CURRENT  : {shown_name}", curses.color_pair(4))
+                    _safe_win_addstr(
+                        win,
+                        8,
+                        2,
+                        "WORKING... MOVING DUPLICATES TO OS RECYCLE BIN / TRASH",
+                        curses.color_pair(4) | curses.A_BOLD,
+                    )
+                    win.refresh()
+
+                deleted, errors, remaining = trash_marked_files(
+                    self.rows,
+                    progress_callback=update_trash_progress,
+                )
                 self.rows = remaining
                 self.cursor = 0
                 self.scroll_offset = 0
@@ -891,12 +991,22 @@ def run_tui(stdscr, initial_folder: Path | None = None, initial_cats: set[str] |
                 current_folder = chosen_folder
 
         def update_progress(curr: int, total: int) -> None:
+            _cur_max_y, cur_max_x = stdscr.getmaxyx()
+            bar_w = max(16, min(44, cur_max_x - 28))
+            bar = format_progress_bar(curr, total, width=bar_w)
             _safe_win_addstr(
                 stdscr,
                 9,
                 2,
                 f"MULTI-CORE SCANNING {curr:04d} OF {total:04d} FILES ({', '.join(sorted(selected_cats))})...   ",
                 curses.color_pair(2) | curses.A_BOLD,
+            )
+            _safe_win_addstr(
+                stdscr,
+                11,
+                2,
+                f"PROGRESS : {bar}   ",
+                curses.color_pair(4) | curses.A_BOLD,
             )
             stdscr.refresh()
 
@@ -908,6 +1018,8 @@ def run_tui(stdscr, initial_folder: Path | None = None, initial_cats: set[str] |
         _safe_win_addstr(stdscr, 2, 2, f"TARGET-DIR ===> {current_folder}", curses.color_pair(1))
         _safe_win_addstr(stdscr, 3, 2, f"FILE-TYPES ===> {', '.join(sorted(selected_cats))}", curses.color_pair(1))
         _safe_win_addstr(stdscr, 9, 2, "INDEXING & LAUNCHING PARALLEL WORKERS... PLEASE WAIT.", curses.color_pair(2) | curses.A_BOLD)
+        init_bar_w = max(16, min(44, max_x - 28))
+        _safe_win_addstr(stdscr, 11, 2, f"PROGRESS : {format_progress_bar(0, 0, width=init_bar_w)}", curses.color_pair(4))
         stdscr.refresh()
 
         ignore_mgr = IgnoreManager(target_folder=current_folder)

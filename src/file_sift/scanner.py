@@ -290,16 +290,21 @@ def scan_files_multiformat(
             else:
                 tasks_to_run.append((str(fpath), cat_id, need_bhash, sz, mtime_ns))
 
-        if progress_callback and completed_count > 0:
+        if progress_callback:
             progress_callback(completed_count, total)
 
         if tasks_to_run:
             workers = max_workers if max_workers is not None else min(8, os.cpu_count() or 4)
+            update_step = 1 if total <= 25 else 5
             if workers <= 1 or len(tasks_to_run) == 1:
                 for t in tasks_to_run:
                     res = extract_file_fingerprint(t)
                     completed_count += 1
-                    if progress_callback and (completed_count % 5 == 0 or completed_count == total):
+                    if progress_callback and (
+                        completed_count == 1
+                        or completed_count % update_step == 0
+                        or completed_count == total
+                    ):
                         progress_callback(completed_count, total)
                     if res:
                         records.append(res)
@@ -309,7 +314,11 @@ def scan_files_multiformat(
                     futures = [executor.submit(extract_file_fingerprint, t) for t in tasks_to_run]
                     for fut in concurrent.futures.as_completed(futures):
                         completed_count += 1
-                        if progress_callback and (completed_count % 5 == 0 or completed_count == total):
+                        if progress_callback and (
+                            completed_count == 1
+                            or completed_count % update_step == 0
+                            or completed_count == total
+                        ):
                             progress_callback(completed_count, total)
                         res = fut.result()
                         if res:

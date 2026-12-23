@@ -18,6 +18,7 @@
 * **Directory-Level Keep Rule (`[K]`):** Keep every duplicate residing inside the highlighted file's parent folder across all non-ignored groups in a single keystroke.
 * **Live Reclaimable Space & Audit Reports (`[E]`):** Live `RECLAIM:` byte counter in the status bar and timestamped `.csv` / `.txt` audit report export (`file-sift-report-YYYYMMDD-HHMMSS.{csv,txt}`).
 * **Persistent Exclusions & False-Positive Whitelist:** Global `~/.file-sift/ignore.json` + folder-local `.filesiftignore` support, plus permanent false-positive pair whitelisting via `[G]`.
+* **Live Progress Bars & Feedback:** Real-time COBOL ASCII progress bars (`[########----] 66.7%`) with file counters, reclaimed bytes, and current filename display during scanning, report export (`[E]`), and duplicate trashing (`F10`).
 * **Safe Deletion Only:** Never permanently deletes files—all deletions require `F10` confirmation and go strictly through your operating system's **Recycle Bin / Trash** (`send2trash`).
 
 ---

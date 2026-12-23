@@ -51,9 +51,14 @@ def _resolve_row_sha256(row: dict, compute_missing: bool) -> str:
         return ""
 
 
-def _build_report_records(rows: list[dict], compute_missing_hashes: bool) -> list[dict]:
+def _build_report_records(
+    rows: list[dict],
+    compute_missing_hashes: bool,
+    progress_callback=None,
+) -> list[dict]:
     out: list[dict] = []
-    for r in rows:
+    total = len(rows)
+    for idx, r in enumerate(rows, start=1):
         fpath = Path(r["path"])
         size_bytes = r.get("size_bytes")
         if size_bytes is None:
@@ -74,6 +79,8 @@ def _build_report_records(rows: list[dict], compute_missing_hashes: bool) -> lis
                 "Full_Path": str(fpath),
             }
         )
+        if progress_callback is not None:
+            progress_callback(idx, total, fpath.name)
     return out
 
 
@@ -114,6 +121,7 @@ def export_audit_report(
     fmt: str = "csv",
     timestamp: str | None = None,
     compute_missing_hashes: bool = True,
+    progress_callback=None,
 ) -> list[Path]:
     """Export review-table rows to timestamped CSV and/or TXT audit report files."""
     fmt_clean = fmt.lower().strip()
@@ -127,7 +135,11 @@ def export_audit_report(
     ts = timestamp or datetime.now().strftime("%Y%m%d-%H%M%S")
     if not _SAFE_TIMESTAMP_RE.match(ts):
         raise ValueError(f"Invalid report timestamp token: {ts!r}")
-    records = _build_report_records(rows, compute_missing_hashes=compute_missing_hashes)
+    records = _build_report_records(
+        rows,
+        compute_missing_hashes=compute_missing_hashes,
+        progress_callback=progress_callback,
+    )
     written: list[Path] = []
 
     if fmt_clean in {"csv", "both"}:

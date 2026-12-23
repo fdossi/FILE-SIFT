@@ -6,12 +6,12 @@
 
 ## Key Capabilities
 
-* **Selective File-Type Scanning:** Choose exact categories (`PDF`, `IMG`, `DOC`, `XLS`, `PPT`, `MED`, `ARC`) before scanning to save CPU time.
+* **Selective File-Type Scanning:** Choose exact categories (`PDF`, `IMG`, `DOC`, `XLS`, `PPT`, `MED`, `ARC`, `DAT`) before scanning to save CPU time.
 * **5-Tier Intelligent Detection Engine:**
   1. **`HASH-100`** — Exact SHA-256 binary match.
   2. **`DOI-MATC`** — Canonical academic DOI matching (automatically distinguishes **Published Version of Record (`PUB-VOR`)** from **Preprints (`PREPRNT`)** and keeps the published version).
-  3. **`CONT-TXT`** — Normalized text content hashing across PDFs, Word (`.doc`/`.docx`/`.odt`), Spreadsheets (`.xlsx`/`.ods`/`.csv`), and Presentations (`.pptx`/`.odp`).
-  4. **`VIS-HAMM` & `VIS-COVR`** — Visual perceptual hashing (`dHash`) with Hamming tolerance for resized/recompressed images (`.jpg`, `.png`, `.tif`, `.webp`, `.bmp`) and PDF pages, including **cover-sheet tolerance (`VIS-COVR`)** for PDFs differing by 1 page (e.g., JSTOR/ResearchGate/Sci-Hub cover pages) when `min(pages) >= 3`.
+  3. **`CONT-TXT`** — Normalized text content hashing across PDFs, Word & Docs (`.doc`/`.docx`/`.odt`/`.rtf`/`.txt`/`.md`/`.markdown`/`.mdx`/`.mkd`/`.rst`/`.tex`/`.org`/`.adoc`/`.bib`/`.ris`), Spreadsheets (`.xlsx`/`.ods`/`.csv`/`.tsv`), Presentations (`.pptx`/`.ppsx`/`.odp`), and Data/Config files (`.json`/`.jsonl`/`.yaml`/`.yml`/`.toml`/`.xml`/`.ini`/`.cfg`/`.sql`).
+  4. **`VIS-HAMM` & `VIS-COVR`** — Visual perceptual hashing (`dHash`) with Hamming tolerance for resized/recompressed images (`.jpg`, `.jpeg`, `.jfif`, `.png`, `.tif`, `.webp`, `.bmp`, `.gif`, `.ico`) and PDF pages, including **cover-sheet tolerance (`VIS-COVR`)** for PDFs differing by 1 page (e.g., JSTOR/ResearchGate/Sci-Hub cover pages) when `min(pages) >= 3`.
   5. **`SIM-XX%`** — Pure-Python **64-permutation MinHash + LSH (`16×4`)** index with exact n-gram containment verification (`>= 0.68`) for $O(N)$ fuzzy matching across large document collections.
 * **SQLite Fingerprint Cache (`~/.file-sift/cache.db`):** Stores compact binary fingerprints keyed by `(canonical_path, file_size_bytes, mtime_ns, schema_version)` with automatic invalidation on file edits and automatic pruning of removed files.
 * **Quick Preview & OS Viewer (`[V]` / `[O]`):** Inspect full path, byte size, timestamps, DOI, stage/dimensions, and the first 8 extracted text lines in a COBOL pop-up modal, or launch the file directly in your OS default viewer.
@@ -52,7 +52,7 @@ file-sift ~/Documents -t ALL
 | Flag | Description |
 | :--- | :--- |
 | `path` | Optional directory path to pre-fill or scan immediately |
-| `-t`, `--types TYPES` | Comma-separated categories (`PDF,IMG,DOC,XLS,PPT,MED,ARC` or `ALL`) |
+| `-t`, `--types TYPES` | Comma-separated categories (`PDF,IMG,DOC,XLS,PPT,MED,ARC,DAT` or `ALL`) |
 | `--clear-cache` | Clear the persistent SQLite fingerprint cache (`~/.file-sift/cache.db`) |
 | `--reset-ignores` | Clear saved false-positive pair whitelists in `~/.file-sift/ignore.json` |
 | `-v`, `--version` | Show `file-sift` version and exit |

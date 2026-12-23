@@ -49,3 +49,6 @@ FILE-SIFT = "file_sift.cli:entry_point"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]

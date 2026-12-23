@@ -73,7 +73,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "-t",
         "--types",
         default=None,
-        help="Comma-separated file categories to scan immediately (e.g. PDF,IMG,DOC,XLS,PPT,MED,ARC or ALL)",
+        help="Comma-separated file categories to scan immediately (e.g. PDF,IMG,DOC,XLS,PPT,MED,ARC,DAT or ALL)",
     )
     parser.add_argument(
         "--clear-cache",

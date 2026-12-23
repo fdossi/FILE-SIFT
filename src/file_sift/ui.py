@@ -793,13 +793,15 @@ def prompt_filetypes_cobol(stdscr, folder: Path, plat_tag: str, preselected: set
                 _safe_win_addstr(stdscr, y, 2, row_str, color)
 
         curr_cat = FILE_CATEGORIES[cursor]
-        _safe_win_addstr(stdscr, 15, 2, "-" * max(10, max_x - 4), curses.color_pair(1))
-        _safe_win_addstr(stdscr, 16, 2, f"ENGINE: {curr_cat['desc']}", curses.color_pair(4))
+        divider_y = 7 + len(FILE_CATEGORIES) + 1
+        _safe_win_addstr(stdscr, divider_y, 2, "-" * max(10, max_x - 4), curses.color_pair(1))
+        _safe_win_addstr(stdscr, divider_y + 1, 2, f"ENGINE: {curr_cat['desc']}", curses.color_pair(4))
 
         if warn_msg:
-            _safe_win_addstr(stdscr, 18, 2, f"ERR: {warn_msg}", curses.color_pair(3) | curses.A_BOLD)
+            _safe_win_addstr(stdscr, divider_y + 3, 2, f"ERR: {warn_msg}", curses.color_pair(3) | curses.A_BOLD)
 
-        pf_bar = " [SPACE/1-7]=TOGGLE  [A]=SELECT ALL  [C]=CLEAR ALL  [ENTER]=START SCAN  [B/ESC]=BACK "
+        max_key_char = str(min(9, len(FILE_CATEGORIES)))
+        pf_bar = f" [SPACE/1-{max_key_char}]=TOGGLE  [A]=SELECT ALL  [C]=CLEAR ALL  [ENTER]=START SCAN  [B/ESC]=BACK "
         _safe_win_addstr(stdscr, max_y - 1, 0, pf_bar.ljust(max_x - 1), curses.color_pair(6))
         stdscr.refresh()
 
@@ -816,7 +818,7 @@ def prompt_filetypes_cobol(stdscr, folder: Path, plat_tag: str, preselected: set
                 selected.remove(cid)
             else:
                 selected.add(cid)
-        elif ord("1") <= key <= ord("7"):
+        elif ord("1") <= key <= ord(max_key_char):
             idx = key - ord("1")
             if idx < len(FILE_CATEGORIES):
                 cursor = idx

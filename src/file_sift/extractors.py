@@ -448,7 +448,7 @@ def extract_file_fingerprint(task: tuple) -> dict | None:
             elif ext == ".ods":
                 raw_text = extract_xml_zip_text(filepath, ("content",))
                 result["quality_score"] = 15
-            elif ext == ".csv":
+            elif ext in {".csv", ".tsv"}:
                 raw_text = _read_bounded_bytes(filepath, MAX_TEXT_READ_BYTES).decode("utf-8", errors="ignore")
                 result["quality_score"] = 10
             elif ext == ".xls":
@@ -462,13 +462,13 @@ def extract_file_fingerprint(task: tuple) -> dict | None:
 
         elif cat_id == "PPT":
             raw_text = ""
-            if ext == ".pptx":
+            if ext in {".pptx", ".ppsx"}:
                 raw_text = extract_xml_zip_text(filepath, ("ppt/slides/slide",))
                 result["quality_score"] = 20
             elif ext == ".odp":
                 raw_text = extract_xml_zip_text(filepath, ("content",))
                 result["quality_score"] = 15
-            elif ext == ".ppt":
+            elif ext in {".ppt", ".pps"}:
                 raw_text = extract_legacy_doc_strings(filepath)
                 result["quality_score"] = 5
 
@@ -480,6 +480,14 @@ def extract_file_fingerprint(task: tuple) -> dict | None:
                 result["shingles"] = shingles
                 if len(shingles) >= MIN_SHINGLES_FOR_SIM:
                     result["minhash_sig"] = compute_minhash_signature(shingles)
+
+        elif cat_id == "DAT":
+            raw_text = _read_bounded_bytes(filepath, MAX_TEXT_READ_BYTES).decode("utf-8", errors="ignore")
+            result["quality_score"] = 10
+            result["preview_text"] = extract_preview_lines(raw_text)
+            clean_text = normalize_text_clean(raw_text)
+            if len(clean_text) > 20:
+                result["text_hash"] = hashlib.sha256(clean_text.encode("utf-8")).hexdigest()
 
         else:
             result["preview_text"] = f"[BINARY {cat_id} FILE - NO TEXT PREVIEW]"

@@ -1,5 +1,16 @@
 # FILE-SIFT
 
+```text
++====================================================================+
+|  ######  ####  ##      ######         #####  ####  ######  ######  |
+|  ##       ##   ##      ##            ##       ##   ##        ##    |
+|  #####    ##   ##      #####   ====   ####    ##   #####     ##    |
+|  ##       ##   ##      ##                ##   ##   ##        ##    |
+|  ##      ####  ######  ######        #####   ####  ##        ##    |
+|  IBM-3270 / COBOL DUPLICATE TRIAGE ENGINE    ::   SAFE-TRASH-ONLY  |
++====================================================================+
+```
+
 **`FILE-SIFT`** is a fast, multi-core, COBOL/IBM-3270-styled terminal application for finding and safely trashing duplicate files across **Windows 11, Linux, and macOS**.
 
 ---

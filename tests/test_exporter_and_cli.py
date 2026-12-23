@@ -104,3 +104,52 @@ def test_cli_validation_errors(tmp_path: Path, capsys):
         cli.entry_point([str(tmp_path / "does_not_exist_dir")])
     assert exc_bad_dir.value.code == 1
     assert "Directory not found" in capsys.readouterr().err
+
+
+def test_cobol_logo_geometry_and_responsive_rendering(monkeypatch):
+    from file_sift import ui
+
+    # Verify ASCII-only, uniform-width block art fitting inside 80-col IBM-3270 terminal
+    widths = {len(line) for line in ui.COBOL_LOGO_ART}
+    assert widths == {64}
+    for line in ui.COBOL_LOGO_ART:
+        assert line.isascii()
+
+    # Full 8-line framed logo on standard 80x24+ terminal
+    full_lines = ui.get_cobol_logo_lines(max_x=80, max_y=24, min_full_y=18, min_compact_y=13)
+    assert len(full_lines) == 8
+    assert all(len(line) == 70 for line in full_lines)
+    assert full_lines[0].startswith("+===") and full_lines[-1].endswith("===+")
+    assert "IBM-3270 / COBOL" in full_lines[-2]
+
+    # Compact 3-line fallback when height is below min_full_y or width is narrow
+    compact_lines = ui.get_cobol_logo_lines(max_x=72, max_y=24, min_full_y=20, min_compact_y=14)
+    assert len(compact_lines) == 3
+    assert "FILE-SIFT" in compact_lines[1]
+
+    # Hidden cleanly on tiny terminals
+    assert ui.get_cobol_logo_lines(max_x=38, max_y=24) == []
+    assert ui.get_cobol_logo_lines(max_x=100, max_y=10) == []
+
+    # Render onto a headless mock curses window
+    drawn: list[tuple[int, int, str]] = []
+
+    class FakeWin:
+        def getmaxyx(self):
+            return (30, 100)
+
+        def addstr(self, y, x, text, attr=0):
+            drawn.append((y, x, text))
+
+    monkeypatch.setattr(ui.curses, "color_pair", lambda idx: idx)
+    monkeypatch.setattr(ui.curses, "A_BOLD", 0)
+
+    rows_full = ui.render_cobol_logo(FakeWin(), start_y=1, x=2, max_x=100, max_y=30)
+    assert rows_full == 8
+    assert any("====" in text for _, _, text in drawn)
+    assert any("IBM-3270 / COBOL" in text for _, _, text in drawn)
+
+    drawn.clear()
+    rows_compact = ui.render_cobol_logo(FakeWin(), start_y=1, x=2, max_x=60, max_y=30)
+    assert rows_compact == 3
+    assert any("[## FILE-SIFT ##]" in text for _, _, text in drawn)

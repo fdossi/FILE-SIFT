@@ -185,6 +185,114 @@ def _safe_win_addstr(win, y: int, x: int, text: str, attr: int = 0) -> None:
 
 
 # ==============================================================================
+# COBOL / IBM-3270 ASCII LOGO & COLOR HELPERS
+# ==============================================================================
+COBOL_LOGO_ART: tuple[str, ...] = (
+    "######  ####  ##      ######         #####  ####  ######  ######",
+    "##       ##   ##      ##            ##       ##   ##        ##  ",
+    "#####    ##   ##      #####   ====   ####    ##   #####     ##  ",
+    "##       ##   ##      ##                ##   ##   ##        ##  ",
+    "##      ####  ######  ######        #####   ####  ##        ##  ",
+)
+COBOL_LOGO_SUBTITLE = "IBM-3270 / COBOL DUPLICATE TRIAGE ENGINE    ::   SAFE-TRASH-ONLY"
+COBOL_LOGO_INNER_WIDTH = 68  # 2-space margins + 64-col block art
+
+
+def get_cobol_logo_lines(
+    max_x: int,
+    max_y: int,
+    min_full_y: int = 20,
+    min_compact_y: int = 14,
+) -> list[str]:
+    """Return framed IBM-3270/COBOL logo lines sized safely for the current terminal."""
+    full_box_w = COBOL_LOGO_INNER_WIDTH + 2  # 70 columns including '+'/'|' rails
+    if max_y >= min_full_y and max_x >= full_box_w + 4:
+        border = "+" + "=" * COBOL_LOGO_INNER_WIDTH + "+"
+        lines = [border]
+        for row in COBOL_LOGO_ART:
+            lines.append(f"|  {row.ljust(COBOL_LOGO_INNER_WIDTH - 4)}  |")
+        lines.append(f"|  {COBOL_LOGO_SUBTITLE.ljust(COBOL_LOGO_INNER_WIDTH - 4)}  |")
+        lines.append(border)
+        return lines
+
+    if max_y >= min_compact_y and max_x >= 44:
+        inner_w = min(COBOL_LOGO_INNER_WIDTH, max_x - 6)
+        border = "+" + "=" * inner_w + "+"
+        label = f"  [## {__app_name__} ##]  IBM-3270 / COBOL DUPLICATE ENGINE"
+        if len(label) > inner_w:
+            label = f"  [## {__app_name__} ##]  IBM-3270 ENGINE"
+        return [
+            border,
+            f"|{label[:inner_w].ljust(inner_w)}|",
+            border,
+        ]
+
+    return []
+
+
+def render_cobol_logo(
+    win,
+    start_y: int,
+    x: int,
+    max_x: int,
+    max_y: int,
+    min_full_y: int = 20,
+    min_compact_y: int = 14,
+) -> int:
+    """Draw the framed COBOL/IBM-3270 logo on ``win`` and return the number of rows used."""
+    lines = get_cobol_logo_lines(
+        max_x=max_x,
+        max_y=max_y,
+        min_full_y=min_full_y,
+        min_compact_y=min_compact_y,
+    )
+    if not lines:
+        return 0
+
+    is_full = len(lines) == len(COBOL_LOGO_ART) + 3
+    for offset, line in enumerate(lines):
+        y = start_y + offset
+        if offset == 0 or offset == len(lines) - 1:
+            _safe_win_addstr(win, y, x, line, curses.color_pair(1) | curses.A_BOLD)
+        elif is_full and 1 <= offset <= len(COBOL_LOGO_ART):
+            # Cyan frame rails + classic IBM-3278/3279 phosphor green block letters
+            _safe_win_addstr(win, y, x, "|", curses.color_pair(1) | curses.A_BOLD)
+            inner = line[1:-1]
+            _safe_win_addstr(win, y, x + 1, inner, curses.color_pair(2) | curses.A_BOLD)
+            dash_idx = inner.find("====")
+            if dash_idx >= 0:
+                _safe_win_addstr(win, y, x + 1 + dash_idx, "====", curses.color_pair(4) | curses.A_BOLD)
+            _safe_win_addstr(win, y, x + len(line) - 1, "|", curses.color_pair(1) | curses.A_BOLD)
+        elif is_full and offset == len(lines) - 2:
+            _safe_win_addstr(win, y, x, "|", curses.color_pair(1) | curses.A_BOLD)
+            _safe_win_addstr(win, y, x + 1, line[1:-1], curses.color_pair(4) | curses.A_BOLD)
+            _safe_win_addstr(win, y, x + len(line) - 1, "|", curses.color_pair(1) | curses.A_BOLD)
+        else:
+            # Compact 3-line banner
+            _safe_win_addstr(win, y, x, "|", curses.color_pair(1) | curses.A_BOLD)
+            inner = line[1:-1]
+            _safe_win_addstr(win, y, x + 1, inner, curses.color_pair(4) | curses.A_BOLD)
+            badge = f"[## {__app_name__} ##]"
+            badge_idx = inner.find(badge)
+            if badge_idx >= 0:
+                _safe_win_addstr(win, y, x + 1 + badge_idx, badge, curses.color_pair(2) | curses.A_BOLD)
+            _safe_win_addstr(win, y, x + len(line) - 1, "|", curses.color_pair(1) | curses.A_BOLD)
+
+    return len(lines)
+
+
+def _init_cobol_colors() -> None:
+    curses.start_color()
+    curses.use_default_colors()
+    curses.init_pair(1, curses.COLOR_CYAN, curses.COLOR_BLACK)
+    curses.init_pair(2, curses.COLOR_GREEN, curses.COLOR_BLACK)
+    curses.init_pair(3, curses.COLOR_RED, curses.COLOR_BLACK)
+    curses.init_pair(4, curses.COLOR_YELLOW, curses.COLOR_BLACK)
+    curses.init_pair(5, curses.COLOR_BLACK, curses.COLOR_CYAN)
+    curses.init_pair(6, curses.COLOR_WHITE, curses.COLOR_BLUE)
+
+
+# ==============================================================================
 # COBOL SCREENS (FILE-SIFT)
 # ==============================================================================
 class FileSiftReviewScreen:
@@ -648,15 +756,26 @@ class FileSiftReviewScreen:
         )
         self._safe_addstr(0, 0, banner.ljust(max_x - 1), curses.color_pair(6) | curses.A_BOLD)
 
+        logo_h = render_cobol_logo(
+            self.stdscr,
+            start_y=1,
+            x=1,
+            max_x=max_x,
+            max_y=max_y,
+            min_full_y=34,
+            min_compact_y=18,
+        )
+        dir_y = 1 + logo_h
+
         dir_line = f" TARGET-DIR ===> {str(self.base_folder)}"
-        self._safe_addstr(1, 0, dir_line, curses.color_pair(1))
+        self._safe_addstr(dir_y, 0, dir_line, curses.color_pair(1))
 
-        self._safe_addstr(2, 0, "=" * (max_x - 1), curses.color_pair(1))
+        self._safe_addstr(dir_y + 1, 0, "=" * (max_x - 1), curses.color_pair(1))
         header = f" {'GRP':<4} {'TYPE':<4} {'MATCH':<8} {'INFO':<9} {'ACT':<7} {'SIZE(KB)':>8}  {'FILE-NAME':<32} {'SUB-FOLDER'}"
-        self._safe_addstr(3, 0, header, curses.color_pair(1) | curses.A_BOLD)
-        self._safe_addstr(4, 0, "-" * (max_x - 1), curses.color_pair(1))
+        self._safe_addstr(dir_y + 2, 0, header, curses.color_pair(1) | curses.A_BOLD)
+        self._safe_addstr(dir_y + 3, 0, "-" * (max_x - 1), curses.color_pair(1))
 
-        list_top = 5
+        list_top = dir_y + 4
         list_bottom = max_y - 4
         visible_rows = max(1, list_bottom - list_top)
 
@@ -787,14 +906,25 @@ def prompt_directory_cobol(stdscr, plat_tag: str, default_path: Path | None = No
 
         banner = f" {__app_name__} v{__version__}   {plat_tag}   DIRECTORY-SELECTION-MAP "
         _safe_win_addstr(stdscr, 0, 0, banner.ljust(max_x - 1), curses.color_pair(6) | curses.A_BOLD)
-        _safe_win_addstr(stdscr, 2, 2, "ENTER OR EDIT FOLDER PATH TO SCAN (USE '.' FOR CURRENT FOLDER):", curses.color_pair(1) | curses.A_BOLD)
-        _safe_win_addstr(stdscr, 3, 2, "KEYS: [LEFT/RIGHT/HOME/END]=MOVE  [BKSP/DEL]=EDIT  [CTRL+U/ESC]=CLEAR", curses.color_pair(1))
+        logo_h = render_cobol_logo(
+            stdscr,
+            start_y=1,
+            x=2,
+            max_x=max_x,
+            max_y=max_y,
+            min_full_y=18,
+            min_compact_y=13,
+        )
+        top_y = 2 + logo_h
+
+        _safe_win_addstr(stdscr, top_y, 2, "ENTER OR EDIT FOLDER PATH TO SCAN (USE '.' FOR CURRENT FOLDER):", curses.color_pair(1) | curses.A_BOLD)
+        _safe_win_addstr(stdscr, top_y + 1, 2, "KEYS: [LEFT/RIGHT/HOME/END]=MOVE  [BKSP/DEL]=EDIT  [CTRL+U/ESC]=CLEAR", curses.color_pair(1))
 
         if error_msg:
-            _safe_win_addstr(stdscr, 5, 2, f"ERR: {error_msg}", curses.color_pair(3) | curses.A_BOLD)
+            _safe_win_addstr(stdscr, top_y + 3, 2, f"ERR: {error_msg}", curses.color_pair(3) | curses.A_BOLD)
 
         prompt_label = "PATH ===> "
-        field_y = 7
+        field_y = top_y + 5
         field_x = 2 + len(prompt_label)
         field_width = max(20, max_x - field_x - 3)
 
@@ -872,15 +1002,26 @@ def prompt_filetypes_cobol(stdscr, folder: Path, plat_tag: str, preselected: set
 
         banner = f" {__app_name__} v{__version__}   {plat_tag}   FILETYPE-SELECTION-MAP "
         _safe_win_addstr(stdscr, 0, 0, banner.ljust(max_x - 1), curses.color_pair(6) | curses.A_BOLD)
-        _safe_win_addstr(stdscr, 1, 2, f"TARGET-DIR ===> {folder}", curses.color_pair(1))
-        _safe_win_addstr(stdscr, 3, 2, "SELECT FILE TYPES TO SCAN (REDUCES SCAN TIME & CPU EFFORT):", curses.color_pair(1) | curses.A_BOLD)
+        logo_h = render_cobol_logo(
+            stdscr,
+            start_y=1,
+            x=2,
+            max_x=max_x,
+            max_y=max_y,
+            min_full_y=30,
+            min_compact_y=24,
+        )
+        base_y = 1 + logo_h
+        _safe_win_addstr(stdscr, base_y, 2, f"TARGET-DIR ===> {folder}", curses.color_pair(1))
+        _safe_win_addstr(stdscr, base_y + 1, 2, "SELECT FILE TYPES TO SCAN (REDUCES SCAN TIME & CPU EFFORT):", curses.color_pair(1) | curses.A_BOLD)
 
         header = f"   {'SEL':<5} {'KEY':<4} {'CATEGORY':<20} {'EXTENSIONS'}"
-        _safe_win_addstr(stdscr, 5, 2, header, curses.color_pair(1) | curses.A_BOLD)
-        _safe_win_addstr(stdscr, 6, 2, "-" * max(10, max_x - 4), curses.color_pair(1))
+        _safe_win_addstr(stdscr, base_y + 3, 2, header, curses.color_pair(1) | curses.A_BOLD)
+        _safe_win_addstr(stdscr, base_y + 4, 2, "-" * max(10, max_x - 4), curses.color_pair(1))
 
+        list_start_y = base_y + 5
         for idx, cat in enumerate(FILE_CATEGORIES):
-            y = 7 + idx
+            y = list_start_y + idx
             is_checked = cat["id"] in selected
             mark = "[X]" if is_checked else "[ ]"
             exts_str = ", ".join(sorted(cat["exts"]))
@@ -893,12 +1034,13 @@ def prompt_filetypes_cobol(stdscr, folder: Path, plat_tag: str, preselected: set
                 _safe_win_addstr(stdscr, y, 2, row_str, color)
 
         curr_cat = FILE_CATEGORIES[cursor]
-        divider_y = 7 + len(FILE_CATEGORIES) + 1
+        divider_y = list_start_y + len(FILE_CATEGORIES)
         _safe_win_addstr(stdscr, divider_y, 2, "-" * max(10, max_x - 4), curses.color_pair(1))
         _safe_win_addstr(stdscr, divider_y + 1, 2, f"ENGINE: {curr_cat['desc']}", curses.color_pair(4))
 
         if warn_msg:
-            _safe_win_addstr(stdscr, divider_y + 3, 2, f"ERR: {warn_msg}", curses.color_pair(3) | curses.A_BOLD)
+            warn_y = min(max_y - 2, divider_y + 3)
+            _safe_win_addstr(stdscr, warn_y, 2, f"ERR: {warn_msg}", curses.color_pair(3) | curses.A_BOLD)
 
         max_key_char = str(min(9, len(FILE_CATEGORIES)))
         pf_bar = f" [SPACE/1-{max_key_char}]=TOGGLE  [A]=SELECT ALL  [C]=CLEAR ALL  [ENTER]=START SCAN  [B/ESC]=BACK "
@@ -950,13 +1092,23 @@ def show_no_duplicates_screen(stdscr, folder: Path, active_cats: set[str], plat_
 
         banner = f" {__app_name__} v{__version__}   {plat_tag}   SCAN-COMPLETE-MAP "
         _safe_win_addstr(stdscr, 0, 0, banner.ljust(max_x - 1), curses.color_pair(6) | curses.A_BOLD)
-        _safe_win_addstr(stdscr, 2, 2, f"TARGET-DIR ===> {folder}", curses.color_pair(1))
-        _safe_win_addstr(stdscr, 3, 2, f"FILE-TYPES ===> {', '.join(sorted(active_cats))}", curses.color_pair(1))
-        _safe_win_addstr(stdscr, 5, 2, "SCAN COMPLETE: 0 DUPLICATE FILE GROUPS FOUND.", curses.color_pair(2) | curses.A_BOLD)
-        _safe_win_addstr(stdscr, 7, 2, "SELECT NEXT OPERATION:", curses.color_pair(1) | curses.A_BOLD)
-        _safe_win_addstr(stdscr, 9, 4, "[R]  RE-SCAN THIS SAME FOLDER", curses.color_pair(2))
-        _safe_win_addstr(stdscr, 10, 4, "[N]  NEW SCAN (CHANGE FOLDER OR FILE TYPES)", curses.color_pair(2))
-        _safe_win_addstr(stdscr, 11, 4, "[F3] EXIT PROGRAM", curses.color_pair(3))
+        logo_h = render_cobol_logo(
+            stdscr,
+            start_y=1,
+            x=2,
+            max_x=max_x,
+            max_y=max_y,
+            min_full_y=22,
+            min_compact_y=16,
+        )
+        base_y = 2 + logo_h
+        _safe_win_addstr(stdscr, base_y, 2, f"TARGET-DIR ===> {folder}", curses.color_pair(1))
+        _safe_win_addstr(stdscr, base_y + 1, 2, f"FILE-TYPES ===> {', '.join(sorted(active_cats))}", curses.color_pair(1))
+        _safe_win_addstr(stdscr, base_y + 3, 2, "SCAN COMPLETE: 0 DUPLICATE FILE GROUPS FOUND.", curses.color_pair(2) | curses.A_BOLD)
+        _safe_win_addstr(stdscr, base_y + 5, 2, "SELECT NEXT OPERATION:", curses.color_pair(1) | curses.A_BOLD)
+        _safe_win_addstr(stdscr, base_y + 7, 4, "[R]  RE-SCAN THIS SAME FOLDER", curses.color_pair(2))
+        _safe_win_addstr(stdscr, base_y + 8, 4, "[N]  NEW SCAN (CHANGE FOLDER OR FILE TYPES)", curses.color_pair(2))
+        _safe_win_addstr(stdscr, base_y + 9, 4, "[F3] EXIT PROGRAM", curses.color_pair(3))
 
         pf_bar = " [R]=RE-SCAN FOLDER   [N]=NEW SCAN   [F3/ESC]=EXIT "
         _safe_win_addstr(stdscr, max_y - 1, 0, pf_bar.ljust(max_x - 1), curses.color_pair(6))
@@ -972,6 +1124,7 @@ def show_no_duplicates_screen(stdscr, folder: Path, active_cats: set[str], plat_
 
 
 def run_tui(stdscr, initial_folder: Path | None = None, initial_cats: set[str] | None = None) -> None:
+    _init_cobol_colors()
     plat_tag = get_platform_banner_tag()
     current_folder: Path | None = initial_folder
     selected_cats: set[str] | None = initial_cats
@@ -990,37 +1143,50 @@ def run_tui(stdscr, initial_folder: Path | None = None, initial_cats: set[str] |
                     break
                 current_folder = chosen_folder
 
+        curses.curs_set(0)
+        stdscr.erase()
+        max_y, max_x = stdscr.getmaxyx()
+        banner = f" {__app_name__} v{__version__}   {plat_tag}   SCAN-EXECUTION-MAP "
+        _safe_win_addstr(stdscr, 0, 0, banner.ljust(max_x - 1), curses.color_pair(6) | curses.A_BOLD)
+        logo_h = render_cobol_logo(
+            stdscr,
+            start_y=1,
+            x=2,
+            max_x=max_x,
+            max_y=max_y,
+            min_full_y=20,
+            min_compact_y=14,
+        )
+        base_y = 2 + logo_h
+        status_y = base_y + 3
+        progress_y = base_y + 5
+
+        _safe_win_addstr(stdscr, base_y, 2, f"TARGET-DIR ===> {current_folder}", curses.color_pair(1))
+        _safe_win_addstr(stdscr, base_y + 1, 2, f"FILE-TYPES ===> {', '.join(sorted(selected_cats))}", curses.color_pair(1))
+        _safe_win_addstr(stdscr, status_y, 2, "INDEXING & LAUNCHING PARALLEL WORKERS... PLEASE WAIT.", curses.color_pair(2) | curses.A_BOLD)
+        init_bar_w = max(16, min(44, max_x - 28))
+        _safe_win_addstr(stdscr, progress_y, 2, f"PROGRESS : {format_progress_bar(0, 0, width=init_bar_w)}", curses.color_pair(4))
+        stdscr.refresh()
+
         def update_progress(curr: int, total: int) -> None:
             _cur_max_y, cur_max_x = stdscr.getmaxyx()
             bar_w = max(16, min(44, cur_max_x - 28))
             bar = format_progress_bar(curr, total, width=bar_w)
             _safe_win_addstr(
                 stdscr,
-                9,
+                status_y,
                 2,
                 f"MULTI-CORE SCANNING {curr:04d} OF {total:04d} FILES ({', '.join(sorted(selected_cats))})...   ",
                 curses.color_pair(2) | curses.A_BOLD,
             )
             _safe_win_addstr(
                 stdscr,
-                11,
+                progress_y,
                 2,
                 f"PROGRESS : {bar}   ",
                 curses.color_pair(4) | curses.A_BOLD,
             )
             stdscr.refresh()
-
-        curses.curs_set(0)
-        stdscr.erase()
-        max_y, max_x = stdscr.getmaxyx()
-        banner = f" {__app_name__} v{__version__}   {plat_tag}   SCAN-EXECUTION-MAP "
-        _safe_win_addstr(stdscr, 0, 0, banner.ljust(max_x - 1), curses.color_pair(6) | curses.A_BOLD)
-        _safe_win_addstr(stdscr, 2, 2, f"TARGET-DIR ===> {current_folder}", curses.color_pair(1))
-        _safe_win_addstr(stdscr, 3, 2, f"FILE-TYPES ===> {', '.join(sorted(selected_cats))}", curses.color_pair(1))
-        _safe_win_addstr(stdscr, 9, 2, "INDEXING & LAUNCHING PARALLEL WORKERS... PLEASE WAIT.", curses.color_pair(2) | curses.A_BOLD)
-        init_bar_w = max(16, min(44, max_x - 28))
-        _safe_win_addstr(stdscr, 11, 2, f"PROGRESS : {format_progress_bar(0, 0, width=init_bar_w)}", curses.color_pair(4))
-        stdscr.refresh()
 
         ignore_mgr = IgnoreManager(target_folder=current_folder)
         groups = scan_files_multiformat(

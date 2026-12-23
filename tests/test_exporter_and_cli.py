@@ -121,11 +121,13 @@ def test_cobol_logo_geometry_and_responsive_rendering(monkeypatch):
     assert all(len(line) == 70 for line in full_lines)
     assert full_lines[0].startswith("+===") and full_lines[-1].endswith("===+")
     assert "IBM-3270 / COBOL" in full_lines[-2]
+    assert "FABIO DOSSI" in full_lines[-2]
 
     # Compact 3-line fallback when height is below min_full_y or width is narrow
     compact_lines = ui.get_cobol_logo_lines(max_x=72, max_y=24, min_full_y=20, min_compact_y=14)
     assert len(compact_lines) == 3
     assert "FILE-SIFT" in compact_lines[1]
+    assert "FABIO DOSSI" in compact_lines[1]
 
     # Hidden cleanly on tiny terminals
     assert ui.get_cobol_logo_lines(max_x=38, max_y=24) == []

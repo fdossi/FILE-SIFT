@@ -9,7 +9,7 @@ from pathlib import Path
 
 from send2trash import send2trash
 
-from file_sift import __app_name__, __version__
+from file_sift import __app_name__, __author__, __version__
 from file_sift.config import EXT_TO_CAT, FILE_CATEGORIES, get_platform_banner_tag
 from file_sift.exporter import export_audit_report, format_bytes
 from file_sift.ignores import IgnoreManager
@@ -194,7 +194,7 @@ COBOL_LOGO_ART: tuple[str, ...] = (
     "##       ##   ##      ##                ##   ##   ##        ##  ",
     "##      ####  ######  ######        #####   ####  ##        ##  ",
 )
-COBOL_LOGO_SUBTITLE = "IBM-3270 / COBOL DUPLICATE TRIAGE ENGINE    ::   SAFE-TRASH-ONLY"
+COBOL_LOGO_SUBTITLE = f"IBM-3270 / COBOL DUPLICATE ENGINE     ::     AUTHOR: {__author__.upper()}"
 COBOL_LOGO_INNER_WIDTH = 68  # 2-space margins + 64-col block art
 
 
@@ -218,9 +218,9 @@ def get_cobol_logo_lines(
     if max_y >= min_compact_y and max_x >= 44:
         inner_w = min(COBOL_LOGO_INNER_WIDTH, max_x - 6)
         border = "+" + "=" * inner_w + "+"
-        label = f"  [## {__app_name__} ##]  IBM-3270 / COBOL DUPLICATE ENGINE"
+        label = f"  [## {__app_name__} ##]  IBM-3270 ENGINE   ::   AUTHOR: {__author__.upper()}"
         if len(label) > inner_w:
-            label = f"  [## {__app_name__} ##]  IBM-3270 ENGINE"
+            label = f"  [## {__app_name__} ##]  BY {__author__.upper()}"
         return [
             border,
             f"|{label[:inner_w].ljust(inner_w)}|",

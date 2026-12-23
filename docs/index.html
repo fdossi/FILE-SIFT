@@ -1,0 +1,627 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FILE-SIFT — COBOL / IBM-3270 Intelligent Duplicate File Finder</title>
+  <meta name="description" content="FILE-SIFT is a fast, multi-core, COBOL/IBM-3270-styled terminal duplicate file finder for Windows 11, Linux, and macOS. 5-tier detection (SHA-256, DOI, text, visual dHash, MinHash LSH), 83 file formats, live progress bars, and trash-only safety.">
+  <meta name="author" content="Fabio Dossi">
+  <link rel="canonical" href="https://fdossi.github.io/FILE-SIFT/">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+
+  <meta property="og:title" content="FILE-SIFT — COBOL / IBM-3270 Intelligent Duplicate File Finder">
+  <meta property="og:description" content="Multi-core 5-tier duplicate detection across 83 formats (PDF, Markdown, Office, Images, Media, Archives, Data/Config) with live COBOL progress bars and strict Recycle Bin / Trash-only deletion.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://fdossi.github.io/FILE-SIFT/">
+
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="FILE-SIFT — Intelligent Duplicate File Finder">
+  <meta name="twitter:description" content="Fast COBOL/IBM-3270 terminal deduplicator for Windows 11, Linux, and macOS by Fabio Dossi.">
+
+  <link rel="stylesheet" href="styles.css">
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "FILE-SIFT",
+    "applicationCategory": "UtilitiesApplication",
+    "operatingSystem": "Windows 11, Linux, macOS",
+    "softwareVersion": "1.2.0",
+    "license": "https://opensource.org/licenses/MIT",
+    "url": "https://fdossi.github.io/FILE-SIFT/",
+    "downloadUrl": "https://github.com/fdossi/FILE-SIFT/releases/latest/download/FILE-SIFT.exe",
+    "codeRepository": "https://github.com/fdossi/FILE-SIFT",
+    "author": {
+      "@type": "Person",
+      "name": "Fabio Dossi"
+    },
+    "description": "Cross-platform COBOL/IBM-3270-styled multi-core intelligent duplicate file finder with 5-tier detection, SQLite fingerprint caching, live progress bars, and Trash-only safe deletion."
+  }
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+  <div id="live-announcer" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+
+  <header class="cics-topbar">
+    <div class="container cics-topbar-inner">
+      <a class="cics-brand" href="#top">
+        <span>FILE-SIFT</span>
+        <span id="topbar-version" class="cics-tag">v1.2.0</span>
+        <span>CICS/WEB</span>
+      </a>
+      <nav class="cics-nav" aria-label="Primary navigation">
+        <a href="#download">Download</a>
+        <a href="#preview">TUI Preview</a>
+        <a href="#engine">5-Tier Engine</a>
+        <a href="#formats">83 Formats</a>
+        <a href="#safety">Safety</a>
+        <a href="https://github.com/fdossi/FILE-SIFT" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <section id="top" class="hero">
+      <div class="container">
+        <pre class="hero-terminal-logo" aria-label="FILE-SIFT ASCII Logo — IBM-3270 / COBOL Duplicate Engine — Author: Fabio Dossi"><code><span class="logo-rail">+====================================================================+</span>
+<span class="logo-rail">|</span>  <span class="logo-art">######  ####  ##      ######         #####  ####  ######  ######</span>  <span class="logo-rail">|</span>
+<span class="logo-rail">|</span>  <span class="logo-art">##       ##   ##      ##            ##       ##   ##        ##  </span>  <span class="logo-rail">|</span>
+<span class="logo-rail">|</span>  <span class="logo-art">#####    ##   ##      #####</span>   <span class="logo-dash">====</span>   <span class="logo-art">####    ##   #####     ##  </span>  <span class="logo-rail">|</span>
+<span class="logo-rail">|</span>  <span class="logo-art">##       ##   ##      ##                ##   ##   ##        ##  </span>  <span class="logo-rail">|</span>
+<span class="logo-rail">|</span>  <span class="logo-art">##      ####  ######  ######        #####   ####  ##        ##  </span>  <span class="logo-rail">|</span>
+<span class="logo-rail">|</span>  <span class="logo-sub">IBM-3270 / COBOL DUPLICATE ENGINE     ::     AUTHOR: FABIO DOSSI</span>  <span class="logo-rail">|</span>
+<span class="logo-rail">+====================================================================+</span></code></pre>
+
+        <div class="hero-grid">
+          <div>
+            <p class="hero-eyebrow">Cross-Platform Terminal Deduplicator · Windows 11 · Linux · macOS</p>
+            <h1>Find real duplicates—not just identical hashes—and trash them safely.</h1>
+            <p class="hero-lead">
+              <strong>FILE-SIFT</strong> combines an authentic IBM-3270/COBOL curses interface with a
+              multi-core 5-tier detection engine. Catch exact copies, academic preprints vs. published
+              Versions of Record, JSTOR cover-sheet PDFs, resized photos, and edited Markdown or Office
+              drafts across <strong>83 file formats</strong>—with live progress bars and strict Recycle Bin / Trash-only deletion.
+            </p>
+            <div id="download" class="cta-row">
+              <a
+                id="download-exe-btn"
+                class="btn btn-primary"
+                href="https://github.com/fdossi/FILE-SIFT/releases/latest/download/FILE-SIFT.exe"
+              >
+                Download FILE-SIFT.exe (Windows 11)
+              </a>
+              <a
+                class="btn btn-secondary"
+                href="https://github.com/fdossi/FILE-SIFT/releases/latest"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                View Release Notes
+              </a>
+              <a
+                class="btn btn-secondary"
+                href="https://github.com/fdossi/FILE-SIFT"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Source on GitHub
+              </a>
+            </div>
+          </div>
+
+          <aside class="release-meta-panel" aria-label="Latest release information">
+            <div class="release-meta-header">
+              <span>RELEASE-STATUS-MAP</span>
+              <span id="release-version" class="release-badge">v1.2.0</span>
+            </div>
+            <dl class="release-kv">
+              <dt>AUTHOR</dt>
+              <dd>Fabio Dossi</dd>
+              <dt>LICENSE</dt>
+              <dd class="ok">MIT (Open Source)</dd>
+              <dt>RELEASE DATE</dt>
+              <dd id="release-date">Latest</dd>
+              <dt>WIN11 EXE SIZE</dt>
+              <dd id="release-size">Standalone .exe</dd>
+              <dt>EXE DOWNLOADS</dt>
+              <dd id="release-downloads">—</dd>
+              <dt>FORMATS</dt>
+              <dd class="ok">8 Categories / 83 Exts</dd>
+            </dl>
+            <p class="section-code">Install via pip (Windows / Linux / macOS)</p>
+            <div class="copy-cmd-box">
+              <code id="pip-install-cmd">pip install git+https://github.com/fdossi/FILE-SIFT.git</code>
+              <button type="button" class="copy-btn" data-copy-target="pip-install-cmd">COPY</button>
+            </div>
+          </aside>
+        </div>
+
+        <div class="trust-strip">
+          <div class="trust-item">
+            <strong>TRASH-ONLY CONTRACT</strong>
+            <span>Never permanently deletes. Every confirmed removal goes strictly to OS Recycle Bin / Trash via <code>send2trash</code>.</span>
+          </div>
+          <div class="trust-item">
+            <strong>100% LOCAL &amp; OFFLINE</strong>
+            <span>Zero telemetry, zero cloud uploads. Runs natively across up to 8 CPU cores with an incremental SQLite cache.</span>
+          </div>
+          <div class="trust-item">
+            <strong>LIVE PROGRESS FEEDBACK</strong>
+            <span>Real-time COBOL ASCII progress bars with processed counters, reclaimed bytes, and current filename during trashing and scanning.</span>
+          </div>
+          <div class="trust-item">
+            <strong>BUILT FOR RESEARCH &amp; OPS</strong>
+            <span>Prefers Published VoR over preprints, handles cover-sheet PDFs, Markdown vaults, Office docs, media, archives, and JSON/YAML/SQL.</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="preview" class="section">
+      <div class="container">
+        <div class="section-header">
+          <p class="section-code">INTERACTIVE-MAP-PREVIEW</p>
+          <h2>Explore the COBOL / IBM-3270 Interface</h2>
+          <p class="section-desc">
+            Switch between live mock screens below. Click any <code>[KEEP ]</code> or <code>[TRASH]</code>
+            badge in <strong>DUP-REVIEW-MAP</strong> to watch the reclaimable space counter update, or replay
+            the <strong>F10 TRASH-PROGRESS</strong> bar.
+          </p>
+        </div>
+
+        <div class="tui-tabs" role="tablist" aria-label="FILE-SIFT TUI screens">
+          <button
+            type="button"
+            class="tui-tab"
+            role="tab"
+            id="tab-review"
+            aria-selected="true"
+            aria-controls="panel-review"
+          >
+            [1] DUP-REVIEW-MAP
+          </button>
+          <button
+            type="button"
+            class="tui-tab"
+            role="tab"
+            id="tab-progress"
+            aria-selected="false"
+            aria-controls="panel-progress"
+            tabindex="-1"
+          >
+            [2] F10 TRASH-PROGRESS
+          </button>
+          <button
+            type="button"
+            class="tui-tab"
+            role="tab"
+            id="tab-types"
+            aria-selected="false"
+            aria-controls="panel-types"
+            tabindex="-1"
+          >
+            [3] FILETYPE-SELECTION-MAP
+          </button>
+        </div>
+
+        <div id="panel-review" class="tui-screen" role="tabpanel" aria-labelledby="tab-review">
+          <div class="tui-banner">
+            <span>FILE-SIFT v1.2.0 &nbsp; CICS/WIN11 &nbsp; DUP-REVIEW-MAP</span>
+            <span>GROUPS: 004 &nbsp; FILES: 0008</span>
+          </div>
+          <div class="tui-body">
+            <pre class="tui-compact-logo">+====================================================================+
+|  [## FILE-SIFT ##]  IBM-3270 ENGINE   ::   AUTHOR: FABIO DOSSI     |
++====================================================================+</pre>
+            <table class="tui-table">
+              <thead>
+                <tr>
+                  <th>GRP</th>
+                  <th>TYPE</th>
+                  <th>MATCH</th>
+                  <th>INFO</th>
+                  <th>ACTION (CLICK)</th>
+                  <th>SIZE(KB)</th>
+                  <th>FILE-NAME</th>
+                  <th>SUB-FOLDER</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr class="tui-row is-keep" data-action="KEEP" data-bytes="3145728" data-name="smith_2024_vor.pdf">
+                  <td>G001</td><td>PDF</td><td>DOI-MATC</td><td>PUB-VOR</td>
+                  <td><button type="button" class="tui-row-btn keep" aria-pressed="false">[KEEP ]</button></td>
+                  <td>3072.0</td><td>smith_2024_vor.pdf</td><td>papers\published</td>
+                </tr>
+                <tr class="tui-row is-trash" data-action="TRASH" data-bytes="2908160" data-name="smith_2024_preprint.pdf">
+                  <td>G001</td><td>PDF</td><td>DOI-MATC</td><td>PREPRNT</td>
+                  <td><button type="button" class="tui-row-btn trash" aria-pressed="true">[TRASH]</button></td>
+                  <td>2840.0</td><td>smith_2024_preprint.pdf</td><td>downloads\drafts</td>
+                </tr>
+                <tr class="tui-row is-keep" data-action="KEEP" data-bytes="4096000" data-name="hydrology_clean.pdf">
+                  <td>G002</td><td>PDF</td><td>VIS-COVR</td><td>STD-PDF</td>
+                  <td><button type="button" class="tui-row-btn keep" aria-pressed="false">[KEEP ]</button></td>
+                  <td>4000.0</td><td>hydrology_clean.pdf</td><td>library\archive</td>
+                </tr>
+                <tr class="tui-row is-trash" data-action="TRASH" data-bytes="4218880" data-name="hydrology_jstor_cover.pdf">
+                  <td>G002</td><td>PDF</td><td>VIS-COVR</td><td>STD-PDF</td>
+                  <td><button type="button" class="tui-row-btn trash" aria-pressed="true">[TRASH]</button></td>
+                  <td>4120.0</td><td>hydrology_jstor_cover.pdf</td><td>downloads</td>
+                </tr>
+                <tr class="tui-row is-keep" data-action="KEEP" data-bytes="196608" data-name="architecture_notes.md">
+                  <td>G003</td><td>DOC</td><td>SIM-91%</td><td>DOC-MD</td>
+                  <td><button type="button" class="tui-row-btn keep" aria-pressed="false">[KEEP ]</button></td>
+                  <td>192.0</td><td>architecture_notes.md</td><td>vault\docs</td>
+                </tr>
+                <tr class="tui-row is-trash" data-action="TRASH" data-bytes="188416" data-name="architecture_notes_old.mdx">
+                  <td>G003</td><td>DOC</td><td>SIM-91%</td><td>DOC-MDX</td>
+                  <td><button type="button" class="tui-row-btn trash" aria-pressed="true">[TRASH]</button></td>
+                  <td>184.0</td><td>architecture_notes_old.mdx</td><td>backup\vault</td>
+                </tr>
+                <tr class="tui-row is-keep" data-action="KEEP" data-bytes="45056" data-name="pipeline_config.json">
+                  <td>G004</td><td>DAT</td><td>CONT-TXT</td><td>DAT-JSO</td>
+                  <td><button type="button" class="tui-row-btn keep" aria-pressed="false">[KEEP ]</button></td>
+                  <td>44.0</td><td>pipeline_config.json</td><td>configs</td>
+                </tr>
+                <tr class="tui-row is-trash" data-action="TRASH" data-bytes="43008" data-name="pipeline_config_minified.json">
+                  <td>G004</td><td>DAT</td><td>CONT-TXT</td><td>DAT-JSO</td>
+                  <td><button type="button" class="tui-row-btn trash" aria-pressed="true">[TRASH]</button></td>
+                  <td>42.0</td><td>pipeline_config_minified.json</td><td>backup\configs</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="tui-status">
+            <span id="tui-status-msg">MSG: CLICK ANY [KEEP ] / [TRASH] BADGE TO SIMULATE TRIAGE</span>
+            <span id="tui-reclaim-summary">KEEP:4 TRASH:4 | RECLAIM: 7.0 MB</span>
+          </div>
+          <div class="tui-pfbar">
+            [SPC]=TGL [V]=VIEW [O]=OPEN [K]=KEEP-DIR [G]=KEEP-GRP [E]=EXPORT [X]=DISM [F10]=TRASH [F3]=EXIT
+          </div>
+        </div>
+
+        <div id="panel-progress" class="tui-screen" role="tabpanel" aria-labelledby="tab-progress" hidden>
+          <div class="tui-banner">
+            <span>FILE-SIFT v1.2.0 &nbsp; CICS/WIN11 &nbsp; TRASH-EXECUTION-MODAL</span>
+            <span>SAFE-TRASH-ONLY</span>
+          </div>
+          <div class="tui-body">
+            <div class="progress-modal">
+              <div class="progress-modal-title">PROCESSING - SENDING FILES TO SYSTEM TRASH</div>
+              <p id="sim-progress-bar" class="progress-line progress-bar-text">PROGRESS : [###################-------------]  60.0%</p>
+              <p id="sim-progress-status" class="progress-line">STATUS   : 3/5 PROCESSED | TRASHED: 3 | ERR: 0</p>
+              <p id="sim-progress-reclaimed" class="progress-line">RECLAIMED: 6.8 MB / 43.5 MB</p>
+              <p id="sim-progress-current" class="progress-line progress-current">CURRENT  : pipeline_config_copy.yaml</p>
+              <p id="sim-progress-footer" class="progress-line progress-footer">
+                WORKING... MOVING DUPLICATES TO OS RECYCLE BIN / TRASH
+              </p>
+              <div class="progress-controls">
+                <button type="button" id="sim-replay-btn" class="btn btn-primary">Replay F10 Progress</button>
+                <button type="button" id="sim-step-btn" class="btn btn-secondary">Step +1 File</button>
+              </div>
+            </div>
+          </div>
+          <div class="tui-pfbar">
+            LIVE PROGRESS UPDATES BEFORE &amp; AFTER EVERY FILE SENT VIA send2trash
+          </div>
+        </div>
+
+        <div id="panel-types" class="tui-screen" role="tabpanel" aria-labelledby="tab-types" hidden>
+          <div class="tui-banner">
+            <span>FILE-SIFT v1.2.0 &nbsp; CICS/WIN11 &nbsp; FILETYPE-SELECTION-MAP</span>
+            <span>8 CATEGORIES / 83 EXTENSIONS</span>
+          </div>
+          <div class="tui-body">
+            <pre class="tui-pre">   SEL   KEY  CATEGORY             EXTENSIONS
+------------------------------------------------------------------------------------------------
+   [X]   [1]  PDF Documents        .pdf
+   [X]   [2]  Images &amp; Photos      .bmp, .gif, .ico, .jfif, .jpeg, .jpg, .png, .tif, .tiff, .webp
+   [X]   [3]  Word &amp; Text Docs     .adoc, .bib, .doc, .docx, .markdown, .md, .mdx, .mkd, .odt, .org, .ris, .rst, .rtf, .tex, .txt
+   [ ]   [4]  Spreadsheets         .csv, .ods, .tsv, .xls, .xlsm, .xlsx
+   [ ]   [5]  Presentations        .odp, .pps, .ppsx, .ppt, .pptx
+   [ ]   [6]  Audio &amp; Video        .3gp, .aac, .aiff, .avi, .flac, .flv, .m4a, .m4v, .mkv, .mov, .mp3, .mp4, .mpeg, .mpg, .ogg, .opus, .wav, .webm, .wma, .wmv
+   [ ]   [7]  Archives &amp; E-Books   .7z, .azw3, .bz2, .cbr, .cbz, .djvu, .dmg, .epub, .gz, .iso, .mobi, .rar, .tar, .tgz, .xz, .zip, .zst
+   [ ]   [8]  Data &amp; Config        .cfg, .ini, .json, .jsonl, .sql, .toml, .xml, .yaml, .yml</pre>
+          </div>
+          <div class="tui-pfbar">
+            [SPACE/1-8]=TOGGLE &nbsp; [A]=SELECT ALL &nbsp; [C]=CLEAR ALL &nbsp; [ENTER]=START SCAN &nbsp; [B/ESC]=BACK
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="engine" class="section">
+      <div class="container">
+        <div class="section-header">
+          <p class="section-code">DETECTION-ARCHITECTURE</p>
+          <h2>5-Tier Intelligent Detection Engine</h2>
+          <p class="section-desc">
+            Every scan runs a layered pipeline backed by a pickle-free SQLite fingerprint cache
+            (<code>~/.file-sift/cache.db</code>) so repeat scans finish in milliseconds.
+          </p>
+        </div>
+
+        <ol class="tier-list">
+          <li class="tier-card">
+            <div class="tier-top">
+              <span class="tier-code">HASH-100</span>
+              <span class="tier-num">TIER 01</span>
+            </div>
+            <h3>Exact SHA-256 Binary Match</h3>
+            <p>Size-prefiltered cryptographic hashing finds byte-identical copies across all 8 categories while skipping unique-sized media and archives instantly.</p>
+          </li>
+          <li class="tier-card">
+            <div class="tier-top">
+              <span class="tier-code">DOI-MATC</span>
+              <span class="tier-num">TIER 02</span>
+            </div>
+            <h3>Academic DOI &amp; Preprint vs. VoR</h3>
+            <p>Extracts canonical DOIs from PDFs and scores publisher cues to automatically keep the Published Version of Record (<code>PUB-VOR</code>) over accepted manuscripts and preprints (<code>PREPRNT</code>).</p>
+          </li>
+          <li class="tier-card">
+            <div class="tier-top">
+              <span class="tier-code">CONT-TXT</span>
+              <span class="tier-num">TIER 03</span>
+            </div>
+            <h3>Normalized Text Content Hashing</h3>
+            <p>Matches identical content even when re-saved, reformatted, or converted across PDFs, Word/Markdown/LaTeX, Spreadsheets (<code>.xlsx</code>/<code>.csv</code>/<code>.tsv</code>), Slides, and JSON/YAML/SQL files.</p>
+          </li>
+          <li class="tier-card">
+            <div class="tier-top">
+              <span class="tier-code">VIS-HAMM / VIS-COVR</span>
+              <span class="tier-num">TIER 04</span>
+            </div>
+            <h3>Visual dHash &amp; PDF Cover-Sheet Tolerance</h3>
+            <p>Perceptual difference hashing catches resized or recompressed photos and PDFs differing by 1 prepended cover page (JSTOR, ResearchGate, Sci-Hub) when <code>pages &gt;= 3</code>.</p>
+          </li>
+          <li class="tier-card tier-wide">
+            <div class="tier-top">
+              <span class="tier-code">SIM-XX%</span>
+              <span class="tier-num">TIER 05</span>
+            </div>
+            <h3>O(N) 64-Permutation MinHash + 16×4 LSH Fuzzy Containment</h3>
+            <p>Pure-Python Locality-Sensitive Hashing with exact 5-word shingle containment verification (<code>&gt;= 0.68</code>) detects revised drafts, annotated PDFs, and edited Markdown/DOCX notes at scale without quadratic slowdowns.</p>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <section id="formats" class="section">
+      <div class="container">
+        <div class="section-header">
+          <p class="section-code">SUPPORTED-FILE-REGISTRY</p>
+          <h2>8 Categories · 83 File Extensions</h2>
+          <p class="section-desc">
+            Select only the categories you need in the TUI or pass <code>-t PDF,DOC,IMG,DAT</code> (or <code>-t ALL</code>) from the command line.
+          </p>
+        </div>
+
+        <div class="format-filters" role="group" aria-label="Filter file categories">
+          <button type="button" class="filter-pill" data-filter="ALL" aria-pressed="true">ALL (83)</button>
+          <button type="button" class="filter-pill" data-filter="PDF" aria-pressed="false">PDF (1)</button>
+          <button type="button" class="filter-pill" data-filter="IMG" aria-pressed="false">IMG (10)</button>
+          <button type="button" class="filter-pill" data-filter="DOC" aria-pressed="false">DOC (15)</button>
+          <button type="button" class="filter-pill" data-filter="XLS" aria-pressed="false">XLS (6)</button>
+          <button type="button" class="filter-pill" data-filter="PPT" aria-pressed="false">PPT (5)</button>
+          <button type="button" class="filter-pill" data-filter="MED" aria-pressed="false">MED (20)</button>
+          <button type="button" class="filter-pill" data-filter="ARC" aria-pressed="false">ARC (17)</button>
+          <button type="button" class="filter-pill" data-filter="DAT" aria-pressed="false">DAT (9)</button>
+        </div>
+
+        <div class="format-grid">
+          <article class="format-card" data-cat="PDF">
+            <div class="format-card-head">
+              <span class="format-id">[1] PDF</span>
+              <span class="format-default on">DEFAULT ON</span>
+            </div>
+            <h3>PDF Documents</h3>
+            <div class="format-exts"><span class="ext-chip">.pdf</span></div>
+            <p class="format-engine">Binary, DOI, Text, Visual Page/Cover Hash, Preprint vs. VoR, MinHash LSH</p>
+          </article>
+
+          <article class="format-card" data-cat="IMG">
+            <div class="format-card-head">
+              <span class="format-id">[2] IMG</span>
+              <span class="format-default on">DEFAULT ON</span>
+            </div>
+            <h3>Images &amp; Photos</h3>
+            <div class="format-exts">
+              <span class="ext-chip">.jpg</span><span class="ext-chip">.jpeg</span><span class="ext-chip">.jfif</span>
+              <span class="ext-chip">.png</span><span class="ext-chip">.webp</span><span class="ext-chip">.tif</span>
+              <span class="ext-chip">.tiff</span><span class="ext-chip">.bmp</span><span class="ext-chip">.gif</span>
+              <span class="ext-chip">.ico</span>
+            </div>
+            <p class="format-engine">Binary + Visual Perceptual dHash (catches resized/recompressed images)</p>
+          </article>
+
+          <article class="format-card" data-cat="DOC">
+            <div class="format-card-head">
+              <span class="format-id">[3] DOC</span>
+              <span class="format-default on">DEFAULT ON</span>
+            </div>
+            <h3>Word, Markdown &amp; Docs</h3>
+            <div class="format-exts">
+              <span class="ext-chip">.md</span><span class="ext-chip">.markdown</span><span class="ext-chip">.mdx</span>
+              <span class="ext-chip">.mkd</span><span class="ext-chip">.docx</span><span class="ext-chip">.doc</span>
+              <span class="ext-chip">.odt</span><span class="ext-chip">.rtf</span><span class="ext-chip">.txt</span>
+              <span class="ext-chip">.rst</span><span class="ext-chip">.tex</span><span class="ext-chip">.org</span>
+              <span class="ext-chip">.adoc</span><span class="ext-chip">.bib</span><span class="ext-chip">.ris</span>
+            </div>
+            <p class="format-engine">Binary + Extracted Text Hash &amp; MinHash LSH Fuzzy Similarity</p>
+          </article>
+
+          <article class="format-card" data-cat="XLS">
+            <div class="format-card-head">
+              <span class="format-id">[4] XLS</span>
+              <span class="format-default">OPT-IN</span>
+            </div>
+            <h3>Spreadsheets</h3>
+            <div class="format-exts">
+              <span class="ext-chip">.xlsx</span><span class="ext-chip">.xlsm</span><span class="ext-chip">.xls</span>
+              <span class="ext-chip">.ods</span><span class="ext-chip">.csv</span><span class="ext-chip">.tsv</span>
+            </div>
+            <p class="format-engine">Binary + Sheet Cell Text Content Hash</p>
+          </article>
+
+          <article class="format-card" data-cat="PPT">
+            <div class="format-card-head">
+              <span class="format-id">[5] PPT</span>
+              <span class="format-default">OPT-IN</span>
+            </div>
+            <h3>Presentations</h3>
+            <div class="format-exts">
+              <span class="ext-chip">.pptx</span><span class="ext-chip">.ppt</span><span class="ext-chip">.ppsx</span>
+              <span class="ext-chip">.pps</span><span class="ext-chip">.odp</span>
+            </div>
+            <p class="format-engine">Binary + Slide Text Content Hash &amp; MinHash LSH Fuzzy Similarity</p>
+          </article>
+
+          <article class="format-card" data-cat="MED">
+            <div class="format-card-head">
+              <span class="format-id">[6] MED</span>
+              <span class="format-default">OPT-IN</span>
+            </div>
+            <h3>Audio &amp; Video</h3>
+            <div class="format-exts">
+              <span class="ext-chip">.mp4</span><span class="ext-chip">.mkv</span><span class="ext-chip">.webm</span>
+              <span class="ext-chip">.mov</span><span class="ext-chip">.avi</span><span class="ext-chip">.m4v</span>
+              <span class="ext-chip">.wmv</span><span class="ext-chip">.mpeg</span><span class="ext-chip">.mpg</span>
+              <span class="ext-chip">.flv</span><span class="ext-chip">.3gp</span><span class="ext-chip">.mp3</span>
+              <span class="ext-chip">.wav</span><span class="ext-chip">.flac</span><span class="ext-chip">.m4a</span>
+              <span class="ext-chip">.aac</span><span class="ext-chip">.ogg</span><span class="ext-chip">.opus</span>
+              <span class="ext-chip">.wma</span><span class="ext-chip">.aiff</span>
+            </div>
+            <p class="format-engine">Exact Byte-Size Prefilter + SHA-256 Binary Hash</p>
+          </article>
+
+          <article class="format-card" data-cat="ARC">
+            <div class="format-card-head">
+              <span class="format-id">[7] ARC</span>
+              <span class="format-default">OPT-IN</span>
+            </div>
+            <h3>Archives &amp; E-Books</h3>
+            <div class="format-exts">
+              <span class="ext-chip">.zip</span><span class="ext-chip">.7z</span><span class="ext-chip">.rar</span>
+              <span class="ext-chip">.tar</span><span class="ext-chip">.gz</span><span class="ext-chip">.tgz</span>
+              <span class="ext-chip">.bz2</span><span class="ext-chip">.xz</span><span class="ext-chip">.zst</span>
+              <span class="ext-chip">.iso</span><span class="ext-chip">.dmg</span><span class="ext-chip">.epub</span>
+              <span class="ext-chip">.mobi</span><span class="ext-chip">.azw3</span><span class="ext-chip">.djvu</span>
+              <span class="ext-chip">.cbz</span><span class="ext-chip">.cbr</span>
+            </div>
+            <p class="format-engine">Exact Byte-Size Prefilter + SHA-256 Binary Hash</p>
+          </article>
+
+          <article class="format-card" data-cat="DAT">
+            <div class="format-card-head">
+              <span class="format-id">[8] DAT</span>
+              <span class="format-default">OPT-IN</span>
+            </div>
+            <h3>Data &amp; Config</h3>
+            <div class="format-exts">
+              <span class="ext-chip">.json</span><span class="ext-chip">.jsonl</span><span class="ext-chip">.yaml</span>
+              <span class="ext-chip">.yml</span><span class="ext-chip">.toml</span><span class="ext-chip">.xml</span>
+              <span class="ext-chip">.ini</span><span class="ext-chip">.cfg</span><span class="ext-chip">.sql</span>
+            </div>
+            <p class="format-engine">Binary + Normalized Structured Text Content Hash</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="quickstart" class="section">
+      <div class="container">
+        <div class="section-header">
+          <p class="section-code">OPERATOR-QUICKSTART</p>
+          <h2>Quick Start &amp; Keyboard Controls</h2>
+          <p class="section-desc">
+            Run interactively with zero flags or pass a directory and categories straight from your shell.
+          </p>
+        </div>
+
+        <div class="two-col">
+          <div class="panel">
+            <h3>1. Windows 11 Standalone .exe (No Python)</h3>
+            <p class="section-desc">Download <code>FILE-SIFT.exe</code> from GitHub Releases and double-click it or run from Windows Terminal:</p>
+            <pre class="code-block">.\FILE-SIFT.exe
+.\FILE-SIFT.exe "D:\MyDocuments" -t PDF,DOC,IMG
+.\FILE-SIFT.exe "D:\Workspace" -t ALL</pre>
+
+            <h3 class="panel-subhead">2. Python / pip (Windows, Linux, macOS)</h3>
+            <pre class="code-block">pip install git+https://github.com/fdossi/FILE-SIFT.git
+file-sift
+file-sift ~/Documents -t PDF,DOC,DAT
+file-sift --clear-cache
+file-sift --reset-ignores</pre>
+          </div>
+
+          <div class="panel">
+            <h3>COBOL Review Screen Controls</h3>
+            <table class="keys-table">
+              <thead>
+                <tr><th>KEY</th><th>ACTION</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><kbd>SPACE</kbd> / <kbd>ENTER</kbd></td><td>Toggle highlighted file between <code>[KEEP ]</code> and <code>[TRASH]</code></td></tr>
+                <tr><td><kbd>V</kbd> / <kbd>O</kbd></td><td>Quick 8-line text &amp; metadata preview / Open in OS default viewer</td></tr>
+                <tr><td><kbd>K</kbd></td><td>Keep all copies inside the highlighted file's parent folder across groups</td></tr>
+                <tr><td><kbd>G</kbd></td><td>Keep entire group (session-only or permanent false-positive whitelist)</td></tr>
+                <tr><td><kbd>E</kbd></td><td>Export timestamped <code>.csv</code> / <code>.txt</code> audit report with SHA-256</td></tr>
+                <tr><td><kbd>F4</kbd> / <kbd>F5</kbd></td><td>Auto-select best copy per group / Reset all to <code>[KEEP ]</code></td></tr>
+                <tr><td><kbd>F10</kbd></td><td>Confirm and move marked files to OS Trash with live progress bar</td></tr>
+                <tr><td><kbd>F3</kbd> / <kbd>ESC</kbd> / <kbd>Q</kbd></td><td>Exit FILE-SIFT</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="safety" class="section">
+      <div class="container">
+        <div class="section-header">
+          <p class="section-code">SAFETY-AND-HARDENING</p>
+          <h2>Engineered for Safe Triage</h2>
+          <p class="section-desc">
+            Every design choice protects your data from accidental loss, malicious archives, and false positives.
+          </p>
+        </div>
+
+        <div class="safety-grid">
+          <article class="safety-card">
+            <h3>No Permanent Deletes</h3>
+            <p>All deletions require explicit <code>F10</code> + <code>Y</code> confirmation and route strictly through <code>send2trash</code>—never <code>unlink</code> or <code>rmtree</code>.</p>
+          </article>
+          <article class="safety-card">
+            <h3>Zip-Bomb &amp; XML Guards</h3>
+            <p>Bounded decompression ceilings, Pillow pixel caps, and XML entity rejection protect Office/ODF scanning from malformed files.</p>
+          </article>
+          <article class="safety-card">
+            <h3>Symlink &amp; Ignore Safety</h3>
+            <p>Skips symlinks/junctions, ignores <code>.git</code>/<code>node_modules</code>/<code>.venv</code> by default, and honors local <code>.filesiftignore</code> rules.</p>
+          </article>
+          <article class="safety-card">
+            <h3>Pickle-Free SQLite Cache</h3>
+            <p>Compact binary serialization in <code>~/.file-sift/cache.db</code> with automatic invalidation on file edits and zero unsafe deserialization.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <span>FILE-SIFT · CREATED BY FABIO DOSSI · MIT LICENSE</span>
+      <span>
+        <a href="https://github.com/fdossi/FILE-SIFT" target="_blank" rel="noopener noreferrer">Repository</a>
+        &nbsp;::&nbsp;
+        <a href="https://github.com/fdossi/FILE-SIFT/releases" target="_blank" rel="noopener noreferrer">Releases</a>
+        &nbsp;::&nbsp;
+        <a href="https://github.com/fdossi/FILE-SIFT/issues" target="_blank" rel="noopener noreferrer">Report Issue</a>
+      </span>
+    </div>
+  </footer>
+
+  <script src="app.js" defer></script>
+</body>
+</html>

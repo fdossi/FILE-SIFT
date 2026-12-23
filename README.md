@@ -13,6 +13,8 @@
 
 **`FILE-SIFT`** is a fast, multi-core, COBOL/IBM-3270-styled terminal application for finding and safely trashing duplicate files across **Windows 11, Linux, and macOS**.
 
+> **Website & Downloads:** [https://fdossi.github.io/FILE-SIFT/](https://fdossi.github.io/FILE-SIFT/) · [Latest GitHub Release](https://github.com/fdossi/FILE-SIFT/releases/latest) · Created by **Fabio Dossi**
+
 ---
 
 ## Key Capabilities

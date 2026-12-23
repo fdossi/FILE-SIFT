@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="FILE-SIFT">
+  <rect width="64" height="64" fill="#07090d"/>
+  <rect x="3" y="3" width="58" height="58" fill="none" stroke="#4cd4e8" stroke-width="2.5"/>
+  <rect x="3" y="3" width="58" height="12" fill="#0038a8"/>
+  <text x="8" y="12" fill="#ffffff" font-family="monospace" font-size="8" font-weight="700">CICS/FS</text>
+  <text x="10" y="45" fill="#38e27d" font-family="monospace" font-size="24" font-weight="700">F-S</text>
+  <rect x="10" y="51" width="44" height="3" fill="#f5c542"/>
+</svg>

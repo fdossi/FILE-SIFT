@@ -13,7 +13,7 @@
 
 **`FILE-SIFT`** is a fast, multi-core, COBOL/IBM-3270-styled terminal application for finding and safely trashing duplicate files across **Windows 11, Linux, and macOS**.
 
-> **Website & Downloads:** [https://fdossi.github.io/FILE-SIFT/](https://fdossi.github.io/FILE-SIFT/) · [Latest GitHub Release](https://github.com/fdossi/FILE-SIFT/releases/latest) · Created by **Fabio Dossi**
+> **Website & Downloads:** [https://fdossi.github.io/FILE-SIFT/](https://fdossi.github.io/FILE-SIFT/) · [Latest GitHub Release](https://github.com/fdossi/FILE-SIFT/releases/latest) · Created by **Fabio Dossi** · Licensed under **AGPLv3**
 
 ---
 
@@ -129,3 +129,11 @@ The standalone executable will be created at `dist\FILE-SIFT.exe`.
 | `F5` (`5`) | Reset all files to `[KEEP ]` |
 | `F10` (`0`) | Confirm and move all `[TRASH]` files to Recycle Bin / Trash |
 | `F3` / `ESC` / `Q` | Exit `FILE-SIFT` |
+
+---
+
+## License
+
+Copyright (C) 2026 **Fabio Dossi**.
+
+`FILE-SIFT` is free software: you can redistribute it and/or modify it under the terms of the **GNU Affero General Public License v3.0 (AGPLv3)** as published by the Free Software Foundation. See [LICENSE](LICENSE) for the full license text.

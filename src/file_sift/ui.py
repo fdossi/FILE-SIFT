@@ -3,6 +3,7 @@
 import curses
 import os
 import platform
+import re
 import subprocess
 from datetime import datetime
 from pathlib import Path
@@ -10,15 +11,31 @@ from pathlib import Path
 from send2trash import send2trash
 
 from file_sift import __app_name__, __author__, __version__
-from file_sift.config import EXT_TO_CAT, FILE_CATEGORIES, get_platform_banner_tag
+from file_sift.config import (
+    DEFAULT_IMAGE_MATCH_MODE,
+    EXT_TO_CAT,
+    FILE_CATEGORIES,
+    IMAGE_MATCH_MODE_LABELS,
+    IMAGE_MATCH_MODES,
+    get_platform_banner_tag,
+)
 from file_sift.exporter import export_audit_report, format_bytes
 from file_sift.ignores import IgnoreManager
-from file_sift.scanner import scan_files_multiformat
+from file_sift.scanner import _is_reparse_or_symlink, scan_files_multiformat
+
+_UI_CTRL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 
 
 # ==============================================================================
 # PURE / HEADLESS-TESTABLE STATE & SAFETY HELPERS
 # ==============================================================================
+def default_action_for_row(match_code: str, is_first_in_group: bool) -> str:
+    """Return initial/auto-select action; visual derivatives (VIS-DERI) always default to KEEP."""
+    if match_code == "VIS-DERI":
+        return "KEEP"
+    return "KEEP" if is_first_in_group else "TRASH"
+
+
 def compute_reclaimable_bytes(rows: list[dict]) -> int:
     """Return total bytes of all rows currently marked [TRASH]."""
     return sum(int(r.get("size_bytes", 0)) for r in rows if r.get("action") == "TRASH")
@@ -40,7 +57,7 @@ def apply_directory_keep_rule(
 
     updated_groups = 0
     for grp_id, members in groups_by_id.items():
-        if grp_id in ignored:
+        if grp_id in ignored or any(m.get("code") == "VIS-DERI" for m in members):
             continue
         in_target = []
         for m in members:
@@ -70,17 +87,33 @@ def format_progress_bar(current: int, total: int, width: int = 36) -> str:
     return f"[{'#' * filled}{'-' * (safe_width - filled)}] {ratio * 100:5.1f}%"
 
 
+def _has_symlink_ancestor(filepath: Path, base_folder: Path) -> bool:
+    """Return True if ``filepath`` or any parent up to ``base_folder`` is a symlink/junction."""
+    try:
+        base_norm = Path(os.path.normpath(str(base_folder)))
+        cur = Path(os.path.normpath(str(filepath)))
+        while True:
+            if _is_reparse_or_symlink(cur):
+                return True
+            if cur == base_norm or cur.parent == cur:
+                break
+            cur = cur.parent
+    except OSError:
+        return True
+    return False
+
+
 def trash_marked_files(
     rows: list[dict],
     trash_fn=send2trash,
     progress_callback=None,
+    base_folder: Path | None = None,
 ) -> tuple[int, int, list[dict]]:
     """Send only rows marked ``TRASH`` to the OS trash via ``trash_fn`` (default: ``send2trash``).
 
-    Never touches ``KEEP`` rows. Returns ``(deleted_count, error_count, remaining_rows)``.
-    When ``progress_callback`` is provided, calls
-    ``progress_callback(completed, total, current_name, deleted, errors, reclaimed_bytes)``
-    before and after each file marked for trash so the UI updates live.
+    Never touches ``KEEP`` rows. Validates symlinks/junctions and optional ``base_folder``
+    containment right before trashing to mitigate TOCTOU symlink swaps.
+    Returns ``(deleted_count, error_count, remaining_rows)``.
     """
     deleted = 0
     errors = 0
@@ -98,6 +131,12 @@ def trash_marked_files(
         if progress_callback is not None:
             progress_callback(processed, total_to_trash, fname, deleted, errors, reclaimed_bytes)
         try:
+            if _is_reparse_or_symlink(fpath):
+                raise ValueError("Refusing to trash symbolic link or junction.")
+            if base_folder is not None:
+                if _has_symlink_ancestor(fpath, base_folder):
+                    raise ValueError("Refusing to traverse symlink/junction ancestor.")
+                validate_safe_target_path(fpath, base_folder=base_folder)
             trash_fn(os.path.normpath(str(fpath)))
             deleted += 1
             reclaimed_bytes += int(r.get("size_bytes", 0))
@@ -178,10 +217,20 @@ def _safe_win_addstr(win, y: int, x: int, text: str, attr: int = 0) -> None:
         avail = max_x - x - 1
         if avail <= 0:
             return
+        safe_text = _UI_CTRL_RE.sub(" ", text)
         try:
-            win.addstr(y, x, text[:avail], attr)
-        except curses.error:
+            win.addstr(y, x, safe_text[:avail], attr)
+        except (curses.error, ValueError):
             pass
+
+
+def _clamped_modal_dims(max_y: int, max_x: int, pref_h: int, pref_w: int) -> tuple[int, int, int, int]:
+    """Compute (box_h, box_w, start_y, start_x) guaranteed to fit inside (max_y, max_x)."""
+    box_h = max(5, min(pref_h, max_y - 2))
+    box_w = max(24, min(pref_w, max_x - 2))
+    start_y = max(0, (max_y - box_h) // 2)
+    start_x = max(0, (max_x - box_w) // 2)
+    return box_h, box_w, start_y, start_x
 
 
 # ==============================================================================
@@ -352,7 +401,7 @@ class FileSiftReviewScreen:
                         "code": grp["code"],
                         "cat": item["cat"],
                         "stage_label": item["stage_label"],
-                        "action": "KEEP" if f_idx == 0 else "TRASH",
+                        "action": default_action_for_row(grp["code"], f_idx == 0),
                         "path": fpath,
                         "name": fpath.name,
                         "size_bytes": int(size_bytes),
@@ -377,10 +426,7 @@ class FileSiftReviewScreen:
         grp_rows = [r for r in self.rows if r["grp_num"] == target_grp]
 
         max_y, max_x = self.stdscr.getmaxyx()
-        box_w = min(68, max(44, max_x - 4))
-        box_h = 8
-        start_y = max(2, (max_y - box_h) // 2)
-        start_x = max(2, (max_x - box_w) // 2)
+        box_h, box_w, start_y, start_x = _clamped_modal_dims(max_y, max_x, 8, min(68, max_x - 4))
 
         win = curses.newwin(box_h, box_w, start_y, start_x)
         win.bkgd(" ", curses.color_pair(4))
@@ -448,10 +494,9 @@ class FileSiftReviewScreen:
             size_bytes = row["size_bytes"]
 
         max_y, max_x = self.stdscr.getmaxyx()
-        box_w = min(96, max(54, max_x - 4))
-        box_h = min(22, max(14, max_y - 4))
-        start_y = max(1, (max_y - box_h) // 2)
-        start_x = max(2, (max_x - box_w) // 2)
+        box_h, box_w, start_y, start_x = _clamped_modal_dims(
+            max_y, max_x, min(22, max_y - 4), min(96, max_x - 4)
+        )
 
         win = curses.newwin(box_h, box_w, start_y, start_x)
         win.keypad(True)
@@ -512,10 +557,7 @@ class FileSiftReviewScreen:
     def _prompt_export_dir(self, current_dir: Path) -> Path:
         """Simple single-line COBOL input inside the review screen to customize export directory."""
         max_y, max_x = self.stdscr.getmaxyx()
-        box_w = min(76, max(44, max_x - 4))
-        box_h = 7
-        start_y = max(2, (max_y - box_h) // 2)
-        start_x = max(2, (max_x - box_w) // 2)
+        box_h, box_w, start_y, start_x = _clamped_modal_dims(max_y, max_x, 7, min(76, max_x - 4))
 
         win = curses.newwin(box_h, box_w, start_y, start_x)
         win.keypad(True)
@@ -542,10 +584,13 @@ class FileSiftReviewScreen:
                 ch = win.get_wch()
                 if ch in ("\n", "\r", curses.KEY_ENTER):
                     raw = "".join(buf).strip().strip('"').strip("'")
-                    candidate = Path(os.path.expanduser(raw)).resolve() if raw else current_dir
-                    if candidate.is_dir():
-                        return candidate
-                    err = "DIRECTORY DOES NOT EXIST."
+                    try:
+                        candidate = Path(os.path.expanduser(raw)).resolve() if raw else current_dir
+                        if candidate.is_dir():
+                            return candidate
+                    except (OSError, RuntimeError, ValueError):
+                        pass
+                    err = "DIRECTORY DOES NOT EXIST OR IS INVALID."
                 elif ch == "\x1b":
                     return current_dir
                 elif ch in (curses.KEY_BACKSPACE, "\b", "\x7f"):
@@ -568,10 +613,7 @@ class FileSiftReviewScreen:
 
         export_dir = self.base_folder
         max_y, max_x = self.stdscr.getmaxyx()
-        box_w = min(74, max(48, max_x - 4))
-        box_h = 10
-        start_y = max(2, (max_y - box_h) // 2)
-        start_x = max(2, (max_x - box_w) // 2)
+        box_h, box_w, start_y, start_x = _clamped_modal_dims(max_y, max_x, 10, min(74, max_x - 4))
 
         win = curses.newwin(box_h, box_w, start_y, start_x)
         win.bkgd(" ", curses.color_pair(1))
@@ -641,11 +683,11 @@ class FileSiftReviewScreen:
 
     def _auto_select_dups(self) -> None:
         for r in self.rows:
-            if r["grp_num"] in self.ignored_groups:
+            if r["grp_num"] in self.ignored_groups or r["code"] == "VIS-DERI":
                 r["action"] = "KEEP"
             else:
-                r["action"] = "KEEP" if r["is_first_in_group"] else "TRASH"
-        self.status_msg = "AUTO-SELECT APPLIED (FALSE-POSITIVE GROUPS KEPT INTACT)"
+                r["action"] = default_action_for_row(r["code"], r["is_first_in_group"])
+        self.status_msg = "AUTO-SELECT APPLIED (IGNORED & DERIVATIVE GROUPS KEPT INTACT)"
 
     def _keep_all(self) -> None:
         for r in self.rows:
@@ -659,11 +701,14 @@ class FileSiftReviewScreen:
             return False
 
         reclaim_str = format_bytes(compute_reclaimable_bytes(self.rows))
+        # Detect groups where ALL copies are marked TRASH (zero KEEP copies remaining)
+        grp_actions: dict[str, list[str]] = {}
+        for r in self.rows:
+            grp_actions.setdefault(r["grp_num"], []).append(r["action"])
+        fully_trashed_groups = sum(1 for acts in grp_actions.values() if "KEEP" not in acts)
+
         max_y, max_x = self.stdscr.getmaxyx()
-        box_w = min(74, max(48, max_x - 4))
-        box_h = 10
-        start_y = max(2, (max_y - box_h) // 2)
-        start_x = max(2, (max_x - box_w) // 2)
+        box_h, box_w, start_y, start_x = _clamped_modal_dims(max_y, max_x, 10, min(74, max_x - 4))
 
         win = curses.newwin(box_h, box_w, start_y, start_x)
         win.bkgd(" ", curses.color_pair(4))
@@ -671,7 +716,15 @@ class FileSiftReviewScreen:
         _safe_win_addstr(win, 1, 2, "CONFIRMATION REQUIRED - SEND TO SYSTEM TRASH", curses.A_BOLD | curses.color_pair(3))
         _safe_win_addstr(win, 3, 2, f"RECORDS MARKED FOR TRASH : {len(to_trash)} FILE(S)")
         _safe_win_addstr(win, 4, 2, f"RECLAIMABLE SPACE        : {reclaim_str}")
-        _safe_win_addstr(win, 7, 2, "PRESS [Y] TO EXECUTE OR [N] TO ABORT...", curses.A_BOLD)
+        if fully_trashed_groups > 0:
+            _safe_win_addstr(
+                win,
+                5,
+                2,
+                f"WARNING: {fully_trashed_groups} GROUP(S) HAVE ALL COPIES MARKED [TRASH]!",
+                curses.A_BOLD | curses.color_pair(3),
+            )
+        _safe_win_addstr(win, min(box_h - 2, 7), 2, "PRESS [Y] TO EXECUTE OR [N] TO ABORT...", curses.A_BOLD)
         win.refresh()
 
         while True:
@@ -733,6 +786,7 @@ class FileSiftReviewScreen:
                 deleted, errors, remaining = trash_marked_files(
                     self.rows,
                     progress_callback=update_trash_progress,
+                    base_folder=self.base_folder,
                 )
                 self.rows = remaining
                 self.cursor = 0
@@ -771,7 +825,11 @@ class FileSiftReviewScreen:
         self._safe_addstr(dir_y, 0, dir_line, curses.color_pair(1))
 
         self._safe_addstr(dir_y + 1, 0, "=" * (max_x - 1), curses.color_pair(1))
-        header = f" {'GRP':<4} {'TYPE':<4} {'MATCH':<8} {'INFO':<9} {'ACT':<7} {'SIZE(KB)':>8}  {'FILE-NAME':<32} {'SUB-FOLDER'}"
+        fname_w = max(14, min(32, max_x - 62))
+        header = (
+            f" {'GRP':<4} {'TYPE':<4} {'MATCH':<8} {'INFO':<9} {'ACT':<7} "
+            f"{'SIZE(KB)':>8}  {'FILE-NAME':<{fname_w}} {'SUB-FOLDER'}"
+        )
         self._safe_addstr(dir_y + 2, 0, header, curses.color_pair(1) | curses.A_BOLD)
         self._safe_addstr(dir_y + 3, 0, "-" * (max_x - 1), curses.color_pair(1))
 
@@ -794,7 +852,7 @@ class FileSiftReviewScreen:
             is_selected = (row_idx == self.cursor)
 
             act_tag = f"[{r['action']:<5}]"
-            fname = r["name"][:31].ljust(32)
+            fname = r["name"][: fname_w - 1].ljust(fname_w)
             info_col = r["stage_label"][:9].ljust(9)
             line_text = (
                 f" {r['grp_num']:<4} {r['cat']:<4} {r['code']:<8} {info_col} "
@@ -817,10 +875,13 @@ class FileSiftReviewScreen:
         msg_bar = f" MSG: {self.status_msg[:max_msg_len]}{summary_suffix}"
         self._safe_addstr(max_y - 2, 0, msg_bar, curses.color_pair(4) | curses.A_BOLD)
 
-        pf_bar = (
-            " [SPC]=TGL [V]=VIEW [O]=OPEN [K]=KEEP-DIR [G]=KEEP-GRP "
-            "[E]=EXPORT [X]=DISM [F10]=TRASH [F3]=EXIT"
-        )
+        if max_x >= 98:
+            pf_bar = (
+                " [SPC]=TGL [V]=VIEW [O]=OPEN [K]=KEEP-DIR [G]=KEEP-GRP "
+                "[E]=EXPORT [X]=DISM [F10]=TRASH [F3]=EXIT"
+            )
+        else:
+            pf_bar = " [SPC]TGL [V]VIEW [O]OPEN [K]DIR [G]GRP [E]EXP [X]DISM [F10]TRASH [F3]EXIT"
         self._safe_addstr(max_y - 1, 0, pf_bar.ljust(max_x - 1), curses.color_pair(6))
 
         self.stdscr.refresh()
@@ -953,11 +1014,13 @@ def prompt_directory_cobol(stdscr, plat_tag: str, default_path: Path | None = No
             raw_input = "".join(buf).strip().strip('"').strip("'")
             if not raw_input:
                 return None
-            target = Path(os.path.expanduser(raw_input)).resolve()
-            if target.is_dir():
-                return target
-            else:
-                error_msg = f"INVALID DIRECTORY: '{raw_input}' - EDIT PATH AND PRESS ENTER."
+            try:
+                target = Path(os.path.expanduser(raw_input)).resolve()
+                if target.is_dir():
+                    return target
+            except (OSError, RuntimeError, ValueError):
+                pass
+            error_msg = f"INVALID DIRECTORY: '{raw_input}' - EDIT PATH AND PRESS ENTER."
         elif ch == curses.KEY_LEFT:
             cursor_pos = max(0, cursor_pos - 1)
         elif ch == curses.KEY_RIGHT:
@@ -986,13 +1049,23 @@ def prompt_directory_cobol(stdscr, plat_tag: str, default_path: Path | None = No
             error_msg = ""
 
 
-def prompt_filetypes_cobol(stdscr, folder: Path, plat_tag: str, preselected: set[str] | None = None) -> set[str] | None:
+def prompt_filetypes_cobol(
+    stdscr,
+    folder: Path,
+    plat_tag: str,
+    preselected: set[str] | None = None,
+    mode_holder: dict[str, str] | None = None,
+) -> set[str] | None:
     curses.curs_set(0)
     stdscr.keypad(True)
 
     selected = set(preselected) if preselected is not None else {
         c["id"] for c in FILE_CATEGORIES if c["default"]
     }
+    if mode_holder is None:
+        mode_holder = {"image_mode": DEFAULT_IMAGE_MATCH_MODE}
+    elif mode_holder.get("image_mode") not in IMAGE_MATCH_MODES:
+        mode_holder["image_mode"] = DEFAULT_IMAGE_MATCH_MODE
     cursor = 0
     warn_msg = ""
 
@@ -1036,14 +1109,22 @@ def prompt_filetypes_cobol(stdscr, folder: Path, plat_tag: str, preselected: set
         curr_cat = FILE_CATEGORIES[cursor]
         divider_y = list_start_y + len(FILE_CATEGORIES)
         _safe_win_addstr(stdscr, divider_y, 2, "-" * max(10, max_x - 4), curses.color_pair(1))
-        _safe_win_addstr(stdscr, divider_y + 1, 2, f"ENGINE: {curr_cat['desc']}", curses.color_pair(4))
+        _safe_win_addstr(stdscr, divider_y + 1, 2, f"ENGINE  : {curr_cat['desc']}", curses.color_pair(4))
+        cur_img_mode = mode_holder["image_mode"]
+        _safe_win_addstr(
+            stdscr,
+            divider_y + 2,
+            2,
+            f"IMG-MODE: {IMAGE_MATCH_MODE_LABELS[cur_img_mode]}  [M]=CYCLE",
+            curses.color_pair(2),
+        )
 
         if warn_msg:
-            warn_y = min(max_y - 2, divider_y + 3)
+            warn_y = min(max_y - 2, divider_y + 4)
             _safe_win_addstr(stdscr, warn_y, 2, f"ERR: {warn_msg}", curses.color_pair(3) | curses.A_BOLD)
 
         max_key_char = str(min(9, len(FILE_CATEGORIES)))
-        pf_bar = f" [SPACE/1-{max_key_char}]=TOGGLE  [A]=SELECT ALL  [C]=CLEAR ALL  [ENTER]=START SCAN  [B/ESC]=BACK "
+        pf_bar = f" [SPC/1-{max_key_char}]=TGL  [M]=IMG-MODE  [A]=ALL  [C]=CLR  [ENTER]=SCAN  [B/ESC]=BACK "
         _safe_win_addstr(stdscr, max_y - 1, 0, pf_bar.ljust(max_x - 1), curses.color_pair(6))
         stdscr.refresh()
 
@@ -1069,6 +1150,9 @@ def prompt_filetypes_cobol(stdscr, folder: Path, plat_tag: str, preselected: set
                     selected.remove(cid)
                 else:
                     selected.add(cid)
+        elif key in (ord("m"), ord("M")):
+            cur_idx = IMAGE_MATCH_MODES.index(mode_holder["image_mode"])
+            mode_holder["image_mode"] = IMAGE_MATCH_MODES[(cur_idx + 1) % len(IMAGE_MATCH_MODES)]
         elif key in (ord("a"), ord("A")):
             selected = {c["id"] for c in FILE_CATEGORIES}
         elif key in (ord("c"), ord("C")):
@@ -1082,7 +1166,13 @@ def prompt_filetypes_cobol(stdscr, folder: Path, plat_tag: str, preselected: set
             return None
 
 
-def show_no_duplicates_screen(stdscr, folder: Path, active_cats: set[str], plat_tag: str) -> str:
+def show_no_duplicates_screen(
+    stdscr,
+    folder: Path,
+    active_cats: set[str],
+    plat_tag: str,
+    image_mode: str = DEFAULT_IMAGE_MATCH_MODE,
+) -> str:
     curses.curs_set(0)
     stdscr.keypad(True)
 
@@ -1103,7 +1193,8 @@ def show_no_duplicates_screen(stdscr, folder: Path, active_cats: set[str], plat_
         )
         base_y = 2 + logo_h
         _safe_win_addstr(stdscr, base_y, 2, f"TARGET-DIR ===> {folder}", curses.color_pair(1))
-        _safe_win_addstr(stdscr, base_y + 1, 2, f"FILE-TYPES ===> {', '.join(sorted(active_cats))}", curses.color_pair(1))
+        mode_note = f"  [IMG:{image_mode.upper()}]" if "IMG" in active_cats else ""
+        _safe_win_addstr(stdscr, base_y + 1, 2, f"FILE-TYPES ===> {', '.join(sorted(active_cats))}{mode_note}", curses.color_pair(1))
         _safe_win_addstr(stdscr, base_y + 3, 2, "SCAN COMPLETE: 0 DUPLICATE FILE GROUPS FOUND.", curses.color_pair(2) | curses.A_BOLD)
         _safe_win_addstr(stdscr, base_y + 5, 2, "SELECT NEXT OPERATION:", curses.color_pair(1) | curses.A_BOLD)
         _safe_win_addstr(stdscr, base_y + 7, 4, "[R]  RE-SCAN THIS SAME FOLDER", curses.color_pair(2))
@@ -1123,11 +1214,19 @@ def show_no_duplicates_screen(stdscr, folder: Path, active_cats: set[str], plat_
             return "EXIT"
 
 
-def run_tui(stdscr, initial_folder: Path | None = None, initial_cats: set[str] | None = None) -> None:
+def run_tui(
+    stdscr,
+    initial_folder: Path | None = None,
+    initial_cats: set[str] | None = None,
+    image_mode: str = DEFAULT_IMAGE_MATCH_MODE,
+) -> None:
     _init_cobol_colors()
     plat_tag = get_platform_banner_tag()
     current_folder: Path | None = initial_folder
     selected_cats: set[str] | None = initial_cats
+    mode_holder = {
+        "image_mode": image_mode if image_mode in IMAGE_MATCH_MODES else DEFAULT_IMAGE_MATCH_MODE
+    }
     next_action = "SCAN_NOW" if (current_folder and selected_cats) else "NEW"
 
     while next_action != "EXIT":
@@ -1136,13 +1235,20 @@ def run_tui(stdscr, initial_folder: Path | None = None, initial_cats: set[str] |
                 chosen_folder = prompt_directory_cobol(stdscr, plat_tag, default_path=current_folder)
                 if not chosen_folder:
                     return
-                chosen_cats = prompt_filetypes_cobol(stdscr, chosen_folder, plat_tag, preselected=selected_cats)
+                chosen_cats = prompt_filetypes_cobol(
+                    stdscr,
+                    chosen_folder,
+                    plat_tag,
+                    preselected=selected_cats,
+                    mode_holder=mode_holder,
+                )
                 if chosen_cats is not None:
                     current_folder = chosen_folder
                     selected_cats = chosen_cats
                     break
                 current_folder = chosen_folder
 
+        current_image_mode = mode_holder["image_mode"]
         curses.curs_set(0)
         stdscr.erase()
         max_y, max_x = stdscr.getmaxyx()
@@ -1162,7 +1268,14 @@ def run_tui(stdscr, initial_folder: Path | None = None, initial_cats: set[str] |
         progress_y = base_y + 5
 
         _safe_win_addstr(stdscr, base_y, 2, f"TARGET-DIR ===> {current_folder}", curses.color_pair(1))
-        _safe_win_addstr(stdscr, base_y + 1, 2, f"FILE-TYPES ===> {', '.join(sorted(selected_cats))}", curses.color_pair(1))
+        img_mode_suffix = f" [IMG:{current_image_mode.upper()}]" if "IMG" in selected_cats else ""
+        _safe_win_addstr(
+            stdscr,
+            base_y + 1,
+            2,
+            f"FILE-TYPES ===> {', '.join(sorted(selected_cats))}{img_mode_suffix}",
+            curses.color_pair(1),
+        )
         _safe_win_addstr(stdscr, status_y, 2, "INDEXING & LAUNCHING PARALLEL WORKERS... PLEASE WAIT.", curses.color_pair(2) | curses.A_BOLD)
         init_bar_w = max(16, min(44, max_x - 28))
         _safe_win_addstr(stdscr, progress_y, 2, f"PROGRESS : {format_progress_bar(0, 0, width=init_bar_w)}", curses.color_pair(4))
@@ -1194,9 +1307,12 @@ def run_tui(stdscr, initial_folder: Path | None = None, initial_cats: set[str] |
             selected_cats,
             progress_callback=update_progress,
             ignore_manager=ignore_mgr,
+            image_mode=current_image_mode,
         )
         if not groups:
-            next_action = show_no_duplicates_screen(stdscr, current_folder, selected_cats, plat_tag)
+            next_action = show_no_duplicates_screen(
+                stdscr, current_folder, selected_cats, plat_tag, image_mode=current_image_mode
+            )
         else:
             app = FileSiftReviewScreen(stdscr, current_folder, groups, plat_tag, ignore_manager=ignore_mgr)
             next_action = app.run()

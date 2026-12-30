@@ -9,7 +9,13 @@ from pathlib import Path
 
 from file_sift import __app_name__, __version__
 from file_sift.cache import FingerprintCache
-from file_sift.config import EXT_TO_CAT, FILE_CATEGORIES, get_platform_banner_tag
+from file_sift.config import (
+    DEFAULT_IMAGE_MATCH_MODE,
+    EXT_TO_CAT,
+    FILE_CATEGORIES,
+    IMAGE_MATCH_MODES,
+    get_platform_banner_tag,
+)
 from file_sift.extractors import (
     build_shingle_set,
     classify_pdf_stage,
@@ -20,6 +26,12 @@ from file_sift.extractors import (
     normalize_text_clean,
 )
 from file_sift.ignores import IgnoreManager
+from file_sift.image_features import (
+    HammingBKTree,
+    compare_image_records,
+    compute_phash_int,
+    extract_image_features,
+)
 from file_sift.scanner import (
     UnionFind,
     scan_files_multiformat,
@@ -38,14 +50,18 @@ __all__ = [
     "EXT_TO_CAT",
     "FILE_CATEGORIES",
     "FileSiftReviewScreen",
+    "HammingBKTree",
     "UnionFind",
     "build_shingle_set",
     "classify_pdf_stage",
+    "compare_image_records",
     "compute_binary_hash",
     "compute_dhash_int",
+    "compute_phash_int",
     "entry_point",
     "extract_doi",
     "extract_file_fingerprint",
+    "extract_image_features",
     "get_platform_banner_tag",
     "normalize_text_clean",
     "prompt_directory_cobol",
@@ -74,6 +90,23 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "--types",
         default=None,
         help="Comma-separated file categories to scan immediately (e.g. PDF,IMG,DOC,XLS,PPT,MED,ARC,DAT or ALL)",
+    )
+    parser.add_argument(
+        "--image-mode",
+        choices=IMAGE_MATCH_MODES,
+        default=DEFAULT_IMAGE_MATCH_MODE,
+        help=(
+            "Image comparison strictness: "
+            "visual (default: cross-format with color/bit-depth/frame guards), "
+            "strict (same format + color/bit-depth/frame guards), "
+            "exact (SHA-256 binary only), "
+            "similar (also surface color/format derivatives as [KEEP])"
+        ),
+    )
+    parser.add_argument(
+        "--same-format",
+        action="store_true",
+        help="Shortcut for --image-mode strict (require matching image format family, e.g. never group TIF with PNG)",
     )
     parser.add_argument(
         "--clear-cache",
@@ -119,11 +152,15 @@ def entry_point(argv: list[str] | None = None) -> None:
 
     initial_folder = None
     if args.path:
-        p = Path(os.path.expanduser(args.path)).resolve()
-        if p.is_dir():
-            initial_folder = p
-        else:
-            print(f"ERR: Directory not found -> {args.path}", file=sys.stderr)
+        try:
+            p = Path(os.path.expanduser(args.path)).resolve()
+            if p.is_dir():
+                initial_folder = p
+            else:
+                print(f"ERR: Directory not found -> {args.path}", file=sys.stderr)
+                sys.exit(1)
+        except (OSError, RuntimeError, ValueError):
+            print(f"ERR: Invalid directory path -> {args.path}", file=sys.stderr)
             sys.exit(1)
 
     initial_cats = None
@@ -142,4 +179,11 @@ def entry_point(argv: list[str] | None = None) -> None:
                 sys.exit(1)
             initial_cats = tokens
 
-    curses.wrapper(run_tui, initial_folder, initial_cats)
+    image_mode = args.image_mode
+    if args.same_format and image_mode != "exact":
+        image_mode = "strict"
+
+    if image_mode == DEFAULT_IMAGE_MATCH_MODE:
+        curses.wrapper(run_tui, initial_folder, initial_cats)
+    else:
+        curses.wrapper(run_tui, initial_folder, initial_cats, image_mode)

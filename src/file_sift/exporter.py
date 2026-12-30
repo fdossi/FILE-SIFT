@@ -1,6 +1,7 @@
 """Byte formatting and timestamped audit report export (.csv and .txt)."""
 
 import csv
+import os
 import re
 from datetime import datetime
 from pathlib import Path
@@ -84,8 +85,17 @@ def _build_report_records(
     return out
 
 
+def _open_exclusive_write(dest: Path, newline: str | None = None):
+    """Open a new report file exclusively without following symlinks (prevents symlink overwrite)."""
+    if dest.is_symlink():
+        raise OSError(f"Refusing to overwrite symbolic link: {dest}")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(str(dest), flags, 0o600)
+    return os.fdopen(fd, "w", encoding="utf-8", newline=newline)
+
+
 def _write_csv(dest: Path, records: list[dict]) -> None:
-    with open(dest, "w", encoding="utf-8", newline="") as fh:
+    with _open_exclusive_write(dest, newline="") as fh:
         writer = csv.DictWriter(fh, fieldnames=REPORT_COLUMNS)
         writer.writeheader()
         writer.writerows(records)
@@ -112,7 +122,8 @@ def _write_txt(dest: Path, records: list[dict], ts_label: str) -> None:
             f"{sha_short}  {rec['Full_Path']}"
         )
     lines.append("-" * 110)
-    dest.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    with _open_exclusive_write(dest) as fh:
+        fh.write("\n".join(lines) + "\n")
 
 
 def export_audit_report(

@@ -22,7 +22,7 @@ FILE_CATEGORIES = [
         "label": "Images & Photos",
         "exts": {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp", ".webp", ".gif", ".jfif", ".ico"},
         "default": True,
-        "desc": "Binary + Visual Perceptual Hash (catches resized/recompressed)",
+        "desc": "Binary + Color-Aware Perceptual Hash (dHash/pHash + Chroma/Bit-Depth)",
     },
     {
         "key": "3",
@@ -140,7 +140,23 @@ for _cat in FILE_CATEGORIES:
 # ==============================================================================
 DOI_SIMILARITY_THRESHOLD = 0.20
 VISUAL_HAMMING_TOLERANCE_IMG = 14
+VISUAL_HAMMING_TOLERANCE_IMG_SIMILAR = 22
 VISUAL_HAMMING_TOLERANCE_PDF = 22
+IMG_PHASH_TOLERANCE = 12
+IMG_CHROMA_PIXEL_THRESHOLD = 12          # |Cb - 128| + |Cr - 128| above JPEG noise floor
+IMG_COLOR_PIXEL_RATIO_THRESHOLD = 0.06   # >=6% chromatic pixels -> COLOR (tolerates tiny logos)
+IMG_COLOR_MEAN_CHROMA_THRESHOLD = 6.0    # Mean |Cb-128|+|Cr-128| floor for COLOR classification
+IMG_CHROMA_HIST_MAX_TV = 0.28            # Max Total Variation distance on 7x7 Cb/Cr histogram
+IMG_CHROMA_GRID_MAX_DIFF = 18.0          # Max mean L1 (Cb,Cr) diff on 8x8 spatial chroma grid
+IMG_MAX_ASPECT_RATIO_DIFF = 1.12         # Reject >12% aspect ratio divergence
+IMAGE_MATCH_MODES = ("visual", "strict", "exact", "similar")
+DEFAULT_IMAGE_MATCH_MODE = "visual"
+IMAGE_MATCH_MODE_LABELS = {
+    "visual": "VISUAL  (Cross-Format + Color/BitDepth/Frame Guards)",
+    "strict": "STRICT  (Same-Format + Color/BitDepth/Frame Guards)",
+    "exact": "EXACT   (SHA-256 Binary Match Only for Images)",
+    "similar": "SIMILAR (Include Color/Format Derivatives as [KEEP])",
+}
 SHINGLE_SIMILARITY_THRESHOLD = 0.68
 MIN_SHINGLES_FOR_SIM = 25
 SHINGLE_K = 5
@@ -151,7 +167,7 @@ MIN_COVER_SHEET_PAGES = 3
 # ==============================================================================
 # CACHE, IGNORE & PREVIEW CONFIGURATION
 # ==============================================================================
-CACHE_SCHEMA_VERSION = 1
+CACHE_SCHEMA_VERSION = 2
 APP_CONFIG_DIR_NAME = ".file-sift"
 LOCAL_IGNORE_FILENAME = ".filesiftignore"
 DEFAULT_IGNORE_PATTERNS = [

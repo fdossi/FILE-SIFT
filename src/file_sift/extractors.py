@@ -1,7 +1,9 @@
 """Multi-format file fingerprinting and hardened content extractors."""
 
 import hashlib
+import os
 import re
+import stat
 import unicodedata
 import warnings
 import xml.etree.ElementTree as ET
@@ -10,12 +12,6 @@ from pathlib import Path
 
 import fitz  # PyMuPDF
 from PIL import Image
-
-try:
-    import docx  # python-docx
-    HAS_DOCX = True
-except ImportError:
-    HAS_DOCX = False
 
 from file_sift.config import (
     MAX_IMAGE_PIXELS,
@@ -33,12 +29,19 @@ from file_sift.config import (
     SHINGLE_K,
 )
 from file_sift.ignores import canonicalize_path
+from file_sift.image_features import (
+    extract_image_features,
+    format_image_preview_text,
+    format_image_stage_label,
+    to_grayscale_8bit,
+)
 from file_sift.minhash import compute_minhash_signature, hash_shingle_64
 
-# Suppress MuPDF C-level console warnings and Pillow bomb warnings from corrupting curses
+# Suppress MuPDF C-level console warnings and Pillow warnings from corrupting curses
 fitz.TOOLS.mupdf_display_errors(False)
 Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
 warnings.filterwarnings("ignore", category=Image.DecompressionBombWarning)
+warnings.filterwarnings("ignore", category=UserWarning, module=r"^PIL(\.|$)")
 
 # ==============================================================================
 # REGEX & TEXT HELPERS
@@ -71,8 +74,11 @@ PUBLISHED_PATTERNS = [
     re.compile(r"\boriginal (article|paper)\b", re.I),
 ]
 
-_CTRL_CHARS_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
-_XML_DANGEROUS_ENTITY_RE = re.compile(rb"<!ENTITY\b", re.IGNORECASE)
+_CTRL_CHARS_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+_XML_DANGEROUS_ENTITY_RE = re.compile(
+    rb"<!ENTITY\b|<\x00!\x00E\x00N\x00T\x00I\x00T\x00Y\x00|\x00<\x00!\x00E\x00N\x00T\x00I\x00T\x00Y",
+    re.IGNORECASE,
+)
 
 
 def classify_pdf_stage(raw_text: str, page_count: int) -> tuple[int, str]:
@@ -143,7 +149,7 @@ def extract_doi(raw_text: str, metadata: dict) -> str | None:
 
 
 def compute_dhash_int(img: Image.Image, hash_size: int = 16) -> int:
-    gray = img.convert("L").resize((hash_size + 1, hash_size), Image.Resampling.LANCZOS)
+    gray = to_grayscale_8bit(img).resize((hash_size + 1, hash_size), Image.Resampling.LANCZOS)
     pixels = list(gray.getdata())
     bits = 0
     for row in range(hash_size):
@@ -163,11 +169,25 @@ def build_shingle_set(clean_text: str, k: int = SHINGLE_K) -> set[int]:
 
 
 def compute_binary_hash(filepath: Path) -> str:
-    hasher = hashlib.sha256()
-    with open(filepath, "rb") as f:
-        for chunk in iter(lambda: f.read(65536), b""):
-            hasher.update(chunk)
-    return hasher.hexdigest()
+    """Compute SHA-256 of a regular non-symlink file safely (refuses symlinks and FIFOs)."""
+    path = Path(filepath)
+    if path.is_symlink():
+        raise OSError("Refusing to hash symbolic link")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    fd = os.open(str(path), flags)
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise OSError("Refusing to hash non-regular file")
+        hasher = hashlib.sha256()
+        with os.fdopen(fd, "rb") as f:
+            fd = -1
+            for chunk in iter(lambda: f.read(65536), b""):
+                hasher.update(chunk)
+        return hasher.hexdigest()
+    finally:
+        if fd >= 0:
+            os.close(fd)
 
 
 # ==============================================================================
@@ -266,38 +286,13 @@ def extract_legacy_doc_strings(filepath: Path) -> str:
 
 
 def _extract_docx_text_safe(filepath: Path) -> str:
-    """Extract .docx text safely after verifying actual uncompressed ZIP limits against zip bombs."""
+    """Extract .docx text safely via bounded XML reading without touching untrusted word/media parts."""
     try:
         with zipfile.ZipFile(filepath, "r") as zf:
             if not _validate_zip_archive_limits(zf):
                 return ""
-            total_xml_read = 0
-            for info in zf.infolist():
-                lower_name = info.filename.lower()
-                if lower_name.endswith(".xml") or lower_name.endswith(".rels"):
-                    remaining = MAX_ZIP_TOTAL_XML_BYTES - total_xml_read
-                    if remaining <= 0:
-                        return ""
-                    limit = min(MAX_ZIP_SINGLE_XML_BYTES, remaining)
-                    data = _read_bounded_zip_member(zf, info, limit)
-                    if data is None:
-                        return ""
-                    total_xml_read += len(data)
     except (zipfile.BadZipFile, OSError):
         return ""
-
-    if HAS_DOCX:
-        try:
-            d = docx.Document(str(filepath))
-            lines = [p.text for p in d.paragraphs if p.text]
-            for tbl in d.tables:
-                for row in tbl.rows:
-                    row_txt = " ".join(c.text for c in row.cells if c.text)
-                    if row_txt:
-                        lines.append(row_txt)
-            return "\n".join(lines)
-        except Exception:
-            return extract_xml_zip_text(filepath, ("word/document",))
     return extract_xml_zip_text(filepath, ("word/document",))
 
 
@@ -306,10 +301,11 @@ def _extract_docx_text_safe(filepath: Path) -> str:
 # ==============================================================================
 def extract_file_fingerprint(task: tuple) -> dict | None:
     """Compute a complete fingerprint record for a single file (safe for ProcessPoolExecutor)."""
-    # Keep MuPDF C-level warnings and Pillow bomb warnings silent in every worker process
+    # Keep MuPDF C-level warnings and Pillow warnings silent in every worker process
     fitz.TOOLS.mupdf_display_errors(False)
     Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
     warnings.filterwarnings("ignore", category=Image.DecompressionBombWarning)
+    warnings.filterwarnings("ignore", category=UserWarning, module=r"^PIL(\.|$)")
 
     if len(task) == 5:
         filepath_str, cat_id, need_bhash, byte_size, mtime_ns = task
@@ -344,6 +340,7 @@ def extract_file_fingerprint(task: tuple) -> dict | None:
             "shingles": set(),
             "minhash_sig": (),
             "page_dhashes": [],
+            "img_features": None,
             "quality_score": 0,
             "stage_label": f"{cat_id}-{ext.lstrip('.').upper()[:3]}",
             "preview_text": "",
@@ -369,16 +366,31 @@ def extract_file_fingerprint(task: tuple) -> dict | None:
                         range(page_count - MAX_PDF_TEXT_TAIL_PAGES, page_count)
                     )
 
+                total_text_chars = 0
                 for idx in range(page_count):
                     if idx not in text_page_indices and idx >= MAX_PDF_DHASH_PAGES:
                         continue
                     page = doc[idx]
-                    if idx in text_page_indices:
-                        raw_pages_text.append(page.get_text("text") or "")
+                    if idx in text_page_indices and total_text_chars < MAX_TEXT_READ_BYTES:
+                        ptxt = page.get_text("text") or ""
+                        remaining_chars = MAX_TEXT_READ_BYTES - total_text_chars
+                        if len(ptxt) > remaining_chars:
+                            ptxt = ptxt[:remaining_chars]
+                        raw_pages_text.append(ptxt)
+                        total_text_chars += len(ptxt)
                     if idx < MAX_PDF_DHASH_PAGES:
-                        pix = page.get_pixmap(dpi=28, colorspace=fitz.csGRAY, alpha=False)
-                        img = Image.frombytes("L", [pix.width, pix.height], pix.samples)
-                        page_dhashes.append(compute_dhash_int(img))
+                        rect = page.rect
+                        max_pt = max(rect.width, rect.height)
+                        if rect.width > 0 and rect.height > 0 and max_pt > 0:
+                            # Clamp pixmap edge <= 1024 px to defend against giant /MediaBox bombs
+                            scale = min(28.0 / 72.0, 1024.0 / max_pt)
+                            pix = page.get_pixmap(
+                                matrix=fitz.Matrix(scale, scale),
+                                colorspace=fitz.csGRAY,
+                                alpha=False,
+                            )
+                            img = Image.frombytes("L", [pix.width, pix.height], pix.samples)
+                            page_dhashes.append(compute_dhash_int(img))
             finally:
                 doc.close()
 
@@ -403,14 +415,19 @@ def extract_file_fingerprint(task: tuple) -> dict | None:
         elif cat_id == "IMG":
             with Image.open(filepath) as img:
                 w, h = img.size
-                if w * h > MAX_IMAGE_PIXELS:
+                if w <= 0 or h <= 0 or w * h > MAX_IMAGE_PIXELS:
                     return None
-                fmt_bonus = 20 if ext in {".tif", ".tiff", ".png", ".bmp"} else 0
-                result["quality_score"] = (w * h) // 10000 + fmt_bonus
-                result["stage_label"] = f"{w}x{h}"
-                result["preview_text"] = f"[IMAGE {w}x{h} {ext.lstrip('.').upper()}]"
                 img.seek(0)
-                result["page_dhashes"] = [compute_dhash_int(img)]
+                img_features, rgb_work = extract_image_features(img, return_normalized_rgb=True)
+                fmt_bonus = 20 if ext in {".tif", ".tiff", ".png", ".bmp"} else 0
+                depth_bonus = 15 if img_features["bit_depth"] > 8 else 0
+                frame_bonus = 10 if img_features["n_frames"] > 1 else 0
+                result["quality_score"] = (w * h) // 10000 + fmt_bonus + depth_bonus + frame_bonus
+                result["img_features"] = img_features
+                result["stage_label"] = format_image_stage_label(img_features)
+                result["preview_text"] = format_image_preview_text(img_features, ext)
+                # Compute dHash from the same alpha-composited working image as pHash & chroma
+                result["page_dhashes"] = [compute_dhash_int(rgb_work)]
 
         elif cat_id == "DOC":
             raw_text = ""

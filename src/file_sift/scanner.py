@@ -1,24 +1,30 @@
 """Multi-format duplicate scanning engine with SQLite cache, cover-sheet matching & MinHash LSH."""
 
 import concurrent.futures
+import concurrent.futures.process
 import os
 import re
+import stat
 from collections import defaultdict
 from pathlib import Path
 
 from file_sift.cache import FingerprintCache
 from file_sift.config import (
+    DEFAULT_IMAGE_MATCH_MODE,
     DOI_SIMILARITY_THRESHOLD,
     EXT_TO_CAT,
     FILE_CATEGORIES,
+    IMAGE_MATCH_MODES,
     MIN_COVER_SHEET_PAGES,
     MIN_SHINGLES_FOR_SIM,
     SHINGLE_SIMILARITY_THRESHOLD,
     VISUAL_HAMMING_TOLERANCE_IMG,
+    VISUAL_HAMMING_TOLERANCE_IMG_SIMILAR,
     VISUAL_HAMMING_TOLERANCE_PDF,
 )
 from file_sift.extractors import compute_binary_hash, extract_file_fingerprint
 from file_sift.ignores import IgnoreManager, canonicalize_path
+from file_sift.image_features import HammingBKTree, compare_image_records
 from file_sift.minhash import MinHashLSHIndex, compute_minhash_signature
 
 
@@ -143,6 +149,13 @@ def _is_reparse_or_symlink(path: Path) -> bool:
             return True
         if hasattr(os.path, "isjunction") and os.path.isjunction(path):
             return True
+        if os.name == "nt":
+            st = os.lstat(path)
+            attrs = getattr(st, "st_file_attributes", 0)
+            reparse_flag = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x0400)
+            mount_tag = getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", 0xA0000003)
+            if (attrs & reparse_flag) and getattr(st, "st_reparse_tag", 0) == mount_tag:
+                return True
     except OSError:
         return True
     return False
@@ -225,8 +238,13 @@ def scan_files_multiformat(
     ignore_manager: IgnoreManager | None = None,
     use_cache: bool = True,
     max_workers: int | None = None,
+    image_mode: str = DEFAULT_IMAGE_MATCH_MODE,
 ) -> list[dict]:
     """Scan ``folder`` for duplicate files across selected categories."""
+    img_mode = (image_mode or DEFAULT_IMAGE_MATCH_MODE).lower()
+    if img_mode not in IMAGE_MATCH_MODES:
+        raise ValueError(f"Unknown image_mode {image_mode!r}. Valid: {', '.join(IMAGE_MATCH_MODES)}")
+
     allowed_exts: set[str] = set()
     for cat in FILE_CATEGORIES:
         if cat["id"] in selected_cat_ids:
@@ -270,7 +288,9 @@ def scan_files_multiformat(
         completed_count = 0
         for fpath, cpath, cat_id, sz, mtime_ns, need_bhash in eligible:
             hit = cached_map.get(cpath)
-            if hit is not None and hit.get("cat") == cat_id:
+            if hit is not None and hit.get("cat") == cat_id and (
+                cat_id != "IMG" or hit.get("img_features") is not None
+            ):
                 hit["path"] = fpath  # Preserve path relative to target folder
                 needs_cache_update = False
                 if need_bhash and not hit.get("b_hash"):
@@ -310,20 +330,46 @@ def scan_files_multiformat(
                         records.append(res)
                         newly_computed.append(res)
             else:
-                with concurrent.futures.ProcessPoolExecutor(max_workers=workers) as executor:
-                    futures = [executor.submit(extract_file_fingerprint, t) for t in tasks_to_run]
-                    for fut in concurrent.futures.as_completed(futures):
-                        completed_count += 1
-                        if progress_callback and (
-                            completed_count == 1
-                            or completed_count % update_step == 0
-                            or completed_count == total
-                        ):
-                            progress_callback(completed_count, total)
-                        res = fut.result()
-                        if res:
-                            records.append(res)
-                            newly_computed.append(res)
+                remaining_tasks: list[tuple[str, str, bool, int, int]] = []
+                try:
+                    with concurrent.futures.ProcessPoolExecutor(max_workers=workers) as executor:
+                        future_to_task = {
+                            executor.submit(extract_file_fingerprint, t): t for t in tasks_to_run
+                        }
+                        done_tasks: set[tuple[str, str, bool, int, int]] = set()
+                        try:
+                            for fut in concurrent.futures.as_completed(future_to_task):
+                                t = future_to_task[fut]
+                                done_tasks.add(t)
+                                completed_count += 1
+                                if progress_callback and (
+                                    completed_count == 1
+                                    or completed_count % update_step == 0
+                                    or completed_count == total
+                                ):
+                                    progress_callback(completed_count, total)
+                                res = fut.result()
+                                if res:
+                                    records.append(res)
+                                    newly_computed.append(res)
+                        except concurrent.futures.process.BrokenProcessPool:
+                            # Degrade gracefully to sequential extraction for unfinished files
+                            remaining_tasks = [t for t in tasks_to_run if t not in done_tasks]
+                except concurrent.futures.process.BrokenProcessPool:
+                    remaining_tasks = list(tasks_to_run)
+
+                for t in remaining_tasks:
+                    res = extract_file_fingerprint(t)
+                    completed_count += 1
+                    if progress_callback and (
+                        completed_count == 1
+                        or completed_count % update_step == 0
+                        or completed_count == total
+                    ):
+                        progress_callback(completed_count, total)
+                    if res:
+                        records.append(res)
+                        newly_computed.append(res)
 
         if active_cache is not None:
             if newly_computed:
@@ -333,14 +379,19 @@ def scan_files_multiformat(
         if owns_cache and active_cache is not None:
             active_cache.close()
 
-    return cluster_duplicate_records(records, ignore_manager=ignore_manager)
+    return cluster_duplicate_records(records, ignore_manager=ignore_manager, image_mode=img_mode)
 
 
 def cluster_duplicate_records(
     records: list[dict],
     ignore_manager: IgnoreManager | None = None,
+    image_mode: str = DEFAULT_IMAGE_MATCH_MODE,
 ) -> list[dict]:
     """Run the 5-tier deduplication engine on extracted fingerprint records."""
+    img_mode = (image_mode or DEFAULT_IMAGE_MATCH_MODE).lower()
+    if img_mode not in IMAGE_MATCH_MODES:
+        raise ValueError(f"Unknown image_mode {image_mode!r}. Valid: {', '.join(IMAGE_MATCH_MODES)}")
+
     n = len(records)
     if n < 2:
         return []
@@ -415,19 +466,43 @@ def cluster_duplicate_records(
                 pcount = len(r["page_dhashes"])
             pdf_by_pages[pcount].append(idx)
 
-    # 4a: Images (exact 1-frame dHash)
-    for a in range(len(img_idxs)):
-        for b in range(a + 1, len(img_idxs)):
-            i, j = img_idxs[a], img_idxs[b]
-            if uf.find(i) != uf.find(j):
-                matched, _, _ = visual_pages_match_detail(
-                    records[i]["page_dhashes"],
-                    records[j]["page_dhashes"],
-                    max_bit_diff=VISUAL_HAMMING_TOLERANCE_IMG,
-                    allow_cover_sheet=False,
-                )
-                if matched:
-                    link(i, j, "VIS-HAMM")
+    # 4a: Images (BK-tree Hamming index + two-stage color/chroma/bit-depth/frame verification)
+    derivative_pairs: list[tuple[int, int]] = []
+    if img_mode != "exact" and len(img_idxs) >= 2:
+        bk_max_dist = (
+            VISUAL_HAMMING_TOLERANCE_IMG_SIMILAR
+            if img_mode == "similar"
+            else VISUAL_HAMMING_TOLERANCE_IMG
+        )
+        bk_tree = HammingBKTree()
+        img_candidates = bk_tree.candidate_pairs(
+            ((idx, records[idx]["page_dhashes"][0]) for idx in img_idxs),
+            max_dist=bk_max_dist,
+            component_fn=uf.find,
+        )
+        for i, j in img_candidates:
+            if uf.find(i) == uf.find(j):
+                continue
+            matched, code = compare_image_records(
+                records[i],
+                records[j],
+                image_mode=img_mode,
+                max_dhash_diff=VISUAL_HAMMING_TOLERANCE_IMG,
+            )
+            if not matched:
+                continue
+            if code == "VIS-DERI":
+                derivative_pairs.append((i, j))
+            else:
+                # Guard against single-linkage transitive drift by checking component roots too
+                ri, rj = uf.find(i), uf.find(j)
+                if (ri == i and rj == j) or compare_image_records(
+                    records[ri],
+                    records[rj],
+                    image_mode=img_mode,
+                    max_dhash_diff=VISUAL_HAMMING_TOLERANCE_IMG,
+                )[0]:
+                    link(i, j, code)
 
     # 4b: PDFs with identical page counts
     for pcount, idxs in pdf_by_pages.items():
@@ -494,43 +569,96 @@ def cluster_duplicate_records(
     for idx in range(n):
         clusters[uf.find(idx)].append(idx)
 
-    duplicate_groups: list[dict] = []
-    for root_idx, member_idxs in clusters.items():
-        if len(member_idxs) <= 1:
-            continue
-        member_idxs.sort(
+    # Pre-group pair match codes by root in O(E) instead of O(C * E)
+    codes_by_root: dict[int, list[str]] = defaultdict(list)
+    for (x, _y), code in pair_reasons.items():
+        codes_by_root[uf.find(x)].append(code)
+
+    def _sort_member_idxs(idxs: list[int]) -> list[int]:
+        return sorted(
+            idxs,
             key=lambda idx: (
                 -records[idx]["quality_score"],
                 idx in cover_sheet_indices,
                 bool(re.search(r"(_\d+|\(\d+\)|copy)", records[idx]["path"].stem, re.I)),
                 len(records[idx]["path"].name),
                 records[idx].get("mtime_ns", 0),
-            )
+            ),
         )
-        codes = [code for (x, _y), code in pair_reasons.items() if uf.find(x) == root_idx]
+
+    def _serialize_item(i: int) -> dict:
+        return {
+            "path": records[i]["path"],
+            "canonical_path": records[i].get("canonical_path") or canonicalize_path(records[i]["path"]),
+            "cat": records[i]["cat"],
+            "ext": records[i].get("ext", records[i]["path"].suffix.lower()),
+            "size": records[i]["size"],
+            "mtime_ns": records[i].get("mtime_ns", 0),
+            "b_hash": records[i].get("b_hash"),
+            "text_hash": records[i].get("text_hash"),
+            "doi": records[i].get("doi"),
+            "pages": records[i].get("pages", -1),
+            "quality_score": records[i].get("quality_score", 0),
+            "stage_label": records[i]["stage_label"],
+            "preview_text": records[i].get("preview_text", ""),
+        }
+
+    duplicate_groups: list[dict] = []
+    cluster_best_rep: dict[int, int] = {}
+    for root_idx, member_idxs in clusters.items():
+        ordered = _sort_member_idxs(member_idxs)
+        cluster_best_rep[root_idx] = ordered[0]
+        if len(ordered) <= 1:
+            continue
+        codes = codes_by_root.get(root_idx) or []
         best_code = codes[0] if codes else "DUP-FILE"
         duplicate_groups.append(
             {
                 "code": best_code,
-                "items": [
-                    {
-                        "path": records[i]["path"],
-                        "canonical_path": records[i].get("canonical_path") or canonicalize_path(records[i]["path"]),
-                        "cat": records[i]["cat"],
-                        "ext": records[i].get("ext", records[i]["path"].suffix.lower()),
-                        "size": records[i]["size"],
-                        "mtime_ns": records[i].get("mtime_ns", 0),
-                        "b_hash": records[i].get("b_hash"),
-                        "text_hash": records[i].get("text_hash"),
-                        "doi": records[i].get("doi"),
-                        "pages": records[i].get("pages", -1),
-                        "quality_score": records[i].get("quality_score", 0),
-                        "stage_label": records[i]["stage_label"],
-                        "preview_text": records[i].get("preview_text", ""),
-                    }
-                    for i in member_idxs
-                ],
+                "items": [_serialize_item(i) for i in ordered],
             }
         )
+
+    # Emit VIS-DERI groups disjoint from true-duplicate clusters (using cluster best representatives)
+    if derivative_pairs:
+        deri_uf = UnionFind(n)
+        deri_nodes: set[int] = set()
+        for i, j in derivative_pairs:
+            if uf.find(i) == uf.find(j):
+                continue
+            rep_i = cluster_best_rep[uf.find(i)]
+            rep_j = cluster_best_rep[uf.find(j)]
+            if rep_i == rep_j:
+                continue
+            if ignore_manager is not None and ignore_manager.is_pair_whitelisted(records[rep_i], records[rep_j]):
+                continue
+            # Guard against single-linkage derivative chaining across unrelated images
+            di, dj = deri_uf.find(rep_i), deri_uf.find(rep_j)
+            if di == dj:
+                continue
+            if (di == rep_i and dj == rep_j) or compare_image_records(
+                records[di],
+                records[dj],
+                image_mode="similar",
+                max_dhash_diff=VISUAL_HAMMING_TOLERANCE_IMG,
+            )[0]:
+                deri_uf.union(rep_i, rep_j)
+                deri_nodes.add(rep_i)
+                deri_nodes.add(rep_j)
+
+        deri_clusters: dict[int, list[int]] = defaultdict(list)
+        for idx in deri_nodes:
+            deri_clusters[deri_uf.find(idx)].append(idx)
+
+        for member_idxs in deri_clusters.values():
+            if len(member_idxs) <= 1:
+                continue
+            ordered = _sort_member_idxs(member_idxs)
+            duplicate_groups.append(
+                {
+                    "code": "VIS-DERI",
+                    "items": [_serialize_item(i) for i in ordered],
+                }
+            )
 
     return duplicate_groups

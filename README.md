@@ -24,7 +24,7 @@
   1. **`HASH-100`** — Exact SHA-256 binary match.
   2. **`DOI-MATC`** — Canonical academic DOI matching (automatically distinguishes **Published Version of Record (`PUB-VOR`)** from **Preprints (`PREPRNT`)** and keeps the published version).
   3. **`CONT-TXT`** — Normalized text content hashing across PDFs, Word & Docs (`.doc`/`.docx`/`.odt`/`.rtf`/`.txt`/`.md`/`.markdown`/`.mdx`/`.mkd`/`.rst`/`.tex`/`.org`/`.adoc`/`.bib`/`.ris`), Spreadsheets (`.xlsx`/`.ods`/`.csv`/`.tsv`), Presentations (`.pptx`/`.ppsx`/`.odp`), and Data/Config files (`.json`/`.jsonl`/`.yaml`/`.yml`/`.toml`/`.xml`/`.ini`/`.cfg`/`.sql`).
-  4. **`VIS-HAMM` & `VIS-COVR`** — Visual perceptual hashing (`dHash`) with Hamming tolerance for resized/recompressed images (`.jpg`, `.jpeg`, `.jfif`, `.png`, `.tif`, `.webp`, `.bmp`, `.gif`, `.ico`) and PDF pages, including **cover-sheet tolerance (`VIS-COVR`)** for PDFs differing by 1 page (e.g., JSTOR/ResearchGate/Sci-Hub cover pages) when `min(pages) >= 3`.
+  4. **`VIS-HAMM`, `VIS-COVR` & `VIS-DERI`** — Color-aware visual perceptual hashing (**256-bit `dHash` + 64-bit DCT `pHash`** indexed via an exact **BK-tree**, verified with **YCbCr chroma classification, 7×7 `Cb×Cr` histogram, 8×8 spatial chroma grid, aspect-ratio, bit-depth, and multi-frame guards**). Catches resized/recompressed copies (`.jpg`, `.jpeg`, `.jfif`, `.png`, `.tif`, `.webp`, `.bmp`, `.gif`, `.ico`) while distinguishing grayscale vs. pseudocolor images, different false-color palettes, 16-bit vs. 8-bit raw scientific TIFFs, and multi-frame z-stacks. PDF pages also support **cover-sheet tolerance (`VIS-COVR`)** for 1-page cover differences when `min(pages) >= 3`.
   5. **`SIM-XX%`** — Pure-Python **64-permutation MinHash + LSH (`16×4`)** index with exact n-gram containment verification (`>= 0.68`) for $O(N)$ fuzzy matching across large document collections.
 * **SQLite Fingerprint Cache (`~/.file-sift/cache.db`):** Stores compact binary fingerprints keyed by `(canonical_path, file_size_bytes, mtime_ns, schema_version)` with automatic invalidation on file edits and automatic pruning of removed files.
 * **Quick Preview & OS Viewer (`[V]` / `[O]`):** Inspect full path, byte size, timestamps, DOI, stage/dimensions, and the first 8 extracted text lines in a COBOL pop-up modal, or launch the file directly in your OS default viewer.
@@ -67,6 +67,8 @@ file-sift ~/Documents -t ALL
 | :--- | :--- |
 | `path` | Optional directory path to pre-fill or scan immediately |
 | `-t`, `--types TYPES` | Comma-separated categories (`PDF,IMG,DOC,XLS,PPT,MED,ARC,DAT` or `ALL`) |
+| `--image-mode MODE` | Image matching strictness: `visual` *(default: cross-format + color/bit-depth/frame guards)*, `strict` *(same format + guards)*, `exact` *(SHA-256 only)*, or `similar` *(also surface derivatives as `VIS-DERI`, all defaulted to `[KEEP]`)* |
+| `--same-format` | Shortcut for `--image-mode strict` (never groups e.g. `.tif` with `.png`) |
 | `--clear-cache` | Clear the persistent SQLite fingerprint cache (`~/.file-sift/cache.db`) |
 | `--reset-ignores` | Clear saved false-positive pair whitelists in `~/.file-sift/ignore.json` |
 | `-v`, `--version` | Show `file-sift` version and exit |
@@ -125,7 +127,8 @@ The standalone executable will be created at `dist\FILE-SIFT.exe`.
 | `X` / `DEL` | Dismiss group from review list (no files deleted) |
 | `R` | Re-scan current folder |
 | `N` | Start new scan (change folder or file types) |
-| `F4` (`4`) | Auto-select best copy to keep per group |
+| `M` *(file-type screen)* | Cycle image comparison mode (`VISUAL` / `STRICT` / `EXACT` / `SIMILAR`) |
+| `F4` (`4`) | Auto-select best copy to keep per group (`VIS-DERI` derivative groups remain `[KEEP ]`) |
 | `F5` (`5`) | Reset all files to `[KEEP ]` |
 | `F10` (`0`) | Confirm and move all `[TRASH]` files to Recycle Bin / Trash |
 | `F3` / `ESC` / `Q` | Exit `FILE-SIFT` |
